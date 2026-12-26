@@ -62,3 +62,23 @@ Exit code **0** means the stated checks passed. **1** means a comparison or evid
 ## Contributing
 
 Start with a small synthetic counterexample and a test. Run the test command above. Do not attach real prompts, private logs, usage exports, credentials or internal evaluation material to issues and pull requests. For sensitive defects, share a minimal synthetic reproducer through a private channel where available.
+
+<!-- dobi-readme:v2 ac639308df6233b92489bb84b5340f3fc37902d8 eebef2659f02b2c54f24c72b01fe8eb2c6ad37c250e5afad34590e28419bec2b -->
+
+## Feature walkthrough
+
+The function compares two strategy outputs for a given task by evaluating their results against a grading criterion.
+
+[Source](examples/paired.py) · [Portfolio](https://dobromiriiliev.github.io/)
+
+[![Input is tasks. Operation is run_pairs. Output is runs.](docs/visuals/feature-guide.svg)](examples/paired.py)
+
+The comparison filters only those pairs where both strategies produce a minimum number of distinct outcomes.
+
+### How it works
+
+**Select input tasks** · The tasks dictionary is selected from the input scope and passed to run_pairs as the first argument.
+
+**Compute paired results** · The run_pairs function executes baseline and candidate strategies on each task, then aggregates their outputs into a list of run results.
+
+<!-- /dobi-readme -->
