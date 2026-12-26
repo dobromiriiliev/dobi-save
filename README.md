@@ -67,18 +67,18 @@ Start with a small synthetic counterexample and a test. Run the test command abo
 
 ## Feature walkthrough
 
-The function compares two strategy outputs for a given task by evaluating their results against a grading criterion.
+The paired example runs two strategies on the same tasks and checks each answer with the same grader.
 
 [Source](examples/paired.py) · [Portfolio](https://dobromiriiliev.github.io/)
 
 [![Input is tasks. Operation is run_pairs. Output is runs.](docs/visuals/feature-guide.svg)](examples/paired.py)
 
-The comparison filters only those pairs where both strategies produce a minimum number of distinct outcomes.
+The comparison includes every matched pair. A failed check in either strategy blocks acceptance, and its token use stays in the totals.
 
 ### How it works
 
-**Select input tasks** · The tasks dictionary is selected from the input scope and passed to run_pairs as the first argument.
+**Select input tasks** · Pass a dictionary of task labels and inputs to `run_pairs`. The example uses two addition problems.
 
-**Compute paired results** · The run_pairs function executes baseline and candidate strategies on each task, then aggregates their outputs into a list of run results.
+**Compute paired results** · `run_pairs` alternates which strategy goes first and yields one record per attempt. The example collects the records and calls `compare` to check the minimum pair count and token reduction.
 
 <!-- /dobi-readme -->
