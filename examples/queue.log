@@ -1,0 +1,13 @@
+12:00:00 Worker ready
+12:00:01 Polling pending jobs
+12:00:02 Pulled batch 41
+12:00:03 Validated payload
+12:00:04 Opening connection
+12:00:05 Checking destination status
+12:00:06 Destination offline
+12:00:07 Delivery failed for parcel P7
+12:00:08 Moved to quarantine
+12:00:09 Wrote event record
+12:00:10 Archived delivery attempt
+12:00:11 Released batch lock
+12:00:12 Worker ready

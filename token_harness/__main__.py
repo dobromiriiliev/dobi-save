@@ -1,0 +1,92 @@
+"""Command line interface for the offline harness."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import compare, excerpt, probe, read_runs
+from .compare import ARMS, METRICS
+
+
+def report(data):
+    print(f"{data['pairs']} matched pairs   Metric: {data['metric']}")
+    print(f"{'':18s} {'Baseline':>12} {'Candidate':>12}")
+    for key in ("passed", "calls", "fresh", "writes", "reads", "output", *METRICS):
+        values = " ".join(f"{data['totals'][arm][key]:12,d}" for arm in ARMS)
+        print(f"{key:18s} {values}")
+    for key, value in data["reduction_pct"].items():
+        pct = "undefined" if value is None else f"{value:+.2f}%"
+        print(f"Reduction ({key}): {pct}")
+    print("Per pair (candidate minus baseline):")
+    for row in data["details"]:
+        failed = [arm for arm in ARMS if not row[f"{arm}_passed"]]
+        note = "  failed: " + ", ".join(failed) if failed else ""
+        print(f"  {row['case']} #{row['trial']}  {row['delta']:+,d}{note}")
+    print("PASS" if data["accepted"] else "BLOCKED: " + ", ".join(data["reasons"]))
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(prog="python -m token_harness", description=__doc__)
+    commands = cli.add_subparsers(dest="cmd", required=True)
+    check = commands.add_parser(
+        "compare", help="compare matched runs from a JSONL file"
+    )
+    check.add_argument("file", type=Path)
+    check.add_argument("--metric", choices=METRICS, default=METRICS[0])
+    check.add_argument(
+        "--min-reduction", type=float, default=0, help="percent, e.g. 5 for 5%%"
+    )
+    check.add_argument("--min-pairs", type=int, default=1)
+    check.add_argument("--json", action="store_true", help="emit one JSON report")
+    for name, help_text in (
+        ("excerpt", "print numbered matching windows"),
+        ("probe", "measure bytes and check required literals"),
+    ):
+        parser = commands.add_parser(name, help=help_text)
+        parser.add_argument("file", type=Path)
+        parser.add_argument(
+            "--term", action="append", required=True, help="repeat for OR matching"
+        )
+        parser.add_argument(
+            "--radius", type=int, default=1, help="neighboring lines on each side"
+        )
+        parser.add_argument(
+            "--limit-bytes", type=int, default=4096, help="output budget in UTF-8 bytes"
+        )
+        if name == "probe":
+            parser.add_argument(
+                "--require",
+                action="append",
+                required=True,
+                help="exact case-sensitive substring, repeat for every check",
+            )
+    args = cli.parse_args(argv)
+    try:
+        if args.cmd == "compare":
+            with args.file.open(encoding="utf-8") as stream:
+                result = compare(
+                    read_runs(stream),
+                    metric=args.metric,
+                    min_reduction=args.min_reduction,
+                    min_pairs=args.min_pairs,
+                )
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                report(result)
+            return 0 if result["accepted"] else 1
+        text = args.file.read_bytes().decode("utf-8")
+        options = dict(radius=args.radius, limit_bytes=args.limit_bytes)
+        if args.cmd == "excerpt":
+            sys.stdout.buffer.write(excerpt(text, args.term, **options).encode("utf-8"))
+            return 0
+        result = probe(text, args.term, args.require, **options)
+        print(json.dumps({"unit": "UTF-8 bytes", **result}))
+        return 0 if result["passed"] else 1
+    except (ValueError, OSError) as exc:
+        cli.error(str(exc))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
