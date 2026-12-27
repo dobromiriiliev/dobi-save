@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "token-use-harness"
-version = "0.4.0"
+version = "0.5.0"
 description = "Compact repetitive shell output in Codex and Claude Code and compare token use offline."
 readme = "README.md"
 requires-python = ">=3.10"

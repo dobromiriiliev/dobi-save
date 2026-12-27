@@ -120,6 +120,104 @@ def pack_blocks(rows):
     yield from pack(rows[cursor:])
 
 
+# Keep every source line. Width is the minimum space-padded field width,
+# never a request to pad the source text that follows the separator.
+NUMBER = re.compile(r"^( {0,12})([1-9][0-9]{0,8})([\t:-])")
+DIRECTORY = re.compile(r"/(?:[\w.@+ -]+/){2,}")
+ALIAS = "@P/"
+
+
+def pack_numbers(rows):
+    """Only count uninterrupted sequences with an exactly reproducible prefix."""
+    i = 0
+    while i < len(rows):
+        match = NUMBER.match(rows[i])
+        if not match:
+            yield rows[i]
+            i += 1
+            continue
+        start = int(match[2])
+        width = match.end(2) if match[1] else 0
+        sep = match[3]
+        end = i + 1
+        while end < len(rows) and end - i < 40:
+            prefix = str(start + end - i).rjust(width) + sep
+            if not rows[end].startswith(prefix):
+                break
+            end += 1
+        if end - i >= 12:
+            delimiter = "tab" if sep == "\t" else sep
+            yield f"{TAG}lines {start}-{start + end - i - 1} width {width} {delimiter}]"
+            for j in range(i, end):
+                yield rows[j][max(width, len(str(start + j - i))) + 1 :]
+        else:
+            yield from rows[i:end]
+        i = end
+
+
+def pack_path(value):
+    """Define one unambiguous, field-local alias for a repeated literal path."""
+    if ALIAS in value or value.count("/") < 12:
+        return value
+    counts = {}
+    for match in DIRECTORY.finditer(value):
+        path = match[0]
+        if len(path) >= 24 and not path.startswith("/ "):
+            counts[path] = counts.get(path, 0) + 1
+    path = max(
+        (p for p in counts if counts[p] >= 4),
+        key=lambda p: (len(p) - len(ALIAS)) * (counts[p] - 1),
+        default=None,
+    )
+    if not path:
+        return value
+    return f"{TAG}replace {ALIAS} with {path}]\n" + value.replace(path, ALIAS)
+
+
+def pack_excerpts(rows):
+    """Reference exact non-overlapping passages in this field, without nesting."""
+    index = {}
+    used = bytearray(len(rows))
+    labels = {}
+    copies = {}
+    for i in range(len(rows) - 3):
+        if used[i]:
+            continue
+        key = tuple(rows[i : i + 4])
+        prev = index.get(key)
+        index[key] = i
+        if prev is None or i - prev <= 4 or any(used[prev : prev + 4]):
+            continue
+        length = 4
+        while (
+            length < 256
+            and i + length < len(rows)
+            and prev + length < i - 1
+            and not used[prev + length]
+            and rows[prev + length] == rows[i + length]
+        ):
+            length += 1
+        if sum(map(len, rows[i : i + length])) < 240:
+            continue
+        label = len(labels) + 1
+        labels[prev] = (label, length)
+        copies[i] = (label, length)
+        used[prev : prev + length] = used[i : i + length] = b"\1" * length
+
+    i = 0
+    while i < len(rows):
+        if i in copies:
+            label, length = copies[i]
+            yield f"{TAG}repeat excerpt {label}]"
+            i += length
+        else:
+            if i in labels:
+                label, length = labels[i]
+                yield f"{TAG}excerpt {label}, {length} lines]"
+            yield rows[i]
+            i += 1
+
+
 def compact(value):
     if not isinstance(value, str) or len(value) < 1024:
         return value
@@ -135,12 +233,25 @@ def compact(value):
     ):
         return value
     before = len(value.encode())
-    if before < 4096:
-        return value
-    result = "\n".join(pack_blocks(value.removesuffix("\n").split("\n")))
-    if value.endswith("\n"):
-        result += "\n"
-    return result if len(result.encode()) * 5 <= before * 4 else value
+    rows = value.removesuffix("\n").split("\n")
+    ending = "\n" if value.endswith("\n") else ""
+    best, size = value, before
+    if before >= 4096:
+        classic = "\n".join(pack_blocks(rows)) + ending
+        n = len(classic.encode())
+        if n * 5 <= before * 4:
+            best, size = classic, n
+    if 1 <= len(rows) <= MAX_ROWS and size > 128:
+        # Choose just one representation. Do not hide markers in other markers.
+        for candidate in (
+            "\n".join(pack_numbers(rows)) + ending,
+            pack_path(value),
+            "\n".join(pack_excerpts(rows)) + ending,
+        ):
+            n = len(candidate.encode())
+            if n < size and before - n >= 128 and n * 20 <= before * 19:
+                best, size = candidate, n
+    return best
 
 
 def handle(client, event, skip_commands=()):

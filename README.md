@@ -2,21 +2,23 @@
 
 **Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
 
-[Download v0.4.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Download v0.5.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 Python 3.10+ · Standard library only · No API keys · No telemetry · Works offline after download
+
+**New in v0.5.0** · The hook can now group consecutive line numbers into ranges, abbreviate recurring paths inside messages and refer back to an exact excerpt within a single result. [Read the marker guide](docs/markers.md) or [try all eight examples](#try-it-without-installing).
 
 ## Install
 
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.4.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.5.0 token-use-harness install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 token-use-harness.pyz install
@@ -24,14 +26,14 @@ python3 token-use-harness.pyz install
 
 **Using Codex Code Mode in Bash or zsh?** Add `--code-mode` to the install command. For an existing installation, run `python3 token-use-harness.pyz install codex --code-mode`. This enables automatic filtering inside supported nested lookups. It changes the text JavaScript receives, so use raw mode for parsing. [Compatibility and limits](docs/install.md#codex-code-mode)
 
-Open a new session after installing.
+Open a new session after installing. When upgrading, review the changed Codex hooks again. Both reference the new filter version.
 
 | Client | Activation | What changes |
 | --- | --- | --- |
 | **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, optional Code Mode `PreToolUse` hook and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/SHA256SUMS)
 
 ### Already using a context tool?
 
@@ -45,7 +47,7 @@ Repeat `--skip-command` for more names. Reinstalling preserves your choices and 
 
 ## Try it without installing
 
-Run `python3 token-use-harness.pyz demo`. From a checkout, use `python3 -m token_harness demo`. The [five synthetic examples](token_harness/demo.py) run locally without editing settings.
+Run `python3 token-use-harness.pyz demo`. From a checkout, use `python3 -m token_harness demo`. The [eight synthetic examples](token_harness/demo.py) run locally without editing settings.
 
 | Shell text | Before | After | Bytes saved |
 | --- | ---: | ---: | ---: |
@@ -53,6 +55,9 @@ Run `python3 token-use-harness.pyz demo`. From a checkout, use `python3 -m token
 | A warning between two runs of retries | 5,206 | 180 | 96.5% |
 | 300 copies of one line and a failure | 9,914 | 63 | 99.4% |
 | 180 paths under one directory | 7,090 | 1,932 | 72.8% |
+| 120 numbered source lines | 3,252 | 2,502 | 23.1% |
+| 100 paths inside messages | 6,080 | 3,335 | 45.1% |
+| A repeated excerpt around a change | 1,621 | 870 | 46.3% |
 | 250 distinct messages | 7,390 | 7,390 | 0% |
 
 These are **UTF-8 byte counts before client formatting**. The examples deliberately include high repetition and a control with no savings. Client metadata, optional guidance, tokenization, cache behavior and retries affect the actual cost. Use [paired evaluations](#measure-token-use-offline) to check your workload.
@@ -62,7 +67,8 @@ These are **UTF-8 byte counts before client formatting**. The examples deliberat
 1. **Choose eligible output.** The default hook receives the completed Bash result. The Code Mode adapter filters stdout before JavaScript reads it. It skips small text, marked results, excluded commands, common patches and structured data patterns.
 2. **Find repeated blocks.** Rabin–Karp fingerprints flag adjacent groups of 2–64 lines. Each candidate must match the original lines exactly. The filter keeps one copy and the total count. A changed line breaks the match.
 3. **Shorten other repetition.** Identical neighboring lines, repeated directory prefixes and long rows of test progress dots have separate compact formats.
-4. **Check the benefit.** The hook needs at least 4,096 input bytes and a 20% reduction in the text field. Otherwise the client receives its original result.
+4. **Compare alternatives.** The filter also tries line ranges, a path abbreviation and exact repeated excerpts. It chooses one representation per field. No result depends on earlier tool calls.
+5. **Check the benefit.** The original formats require 4,096 input bytes and 20% savings. The three new formats need at least 1,024 characters and must save both 128 bytes and 5%. The smallest qualifying result wins. [Examples, thresholds and tests](docs/markers.md)
 
 The default hook leaves commands intact. The optional Code Mode adapter wraps selected reads in a local stdout pipeline. For exact source, line numbers or machine-readable output, use raw mode. When Codex supplies plain text without an exit code, only simple lookups qualify and the result flags the missing status. [How the matcher works](docs/rabin-karp.md) · [Client-specific limits](docs/install.md#what-runs-automatically)
 

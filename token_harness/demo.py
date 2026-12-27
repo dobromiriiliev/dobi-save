@@ -18,6 +18,19 @@ def examples():
         "".join(f"packages/workers/queue/tasks/job_{i}.py\n" for i in range(180)),
     )
     yield (
+        "Numbered source",
+        "".join(f"{i:6d}\t    yield items[{i}]\n" for i in range(1, 121)),
+    )
+    yield (
+        "Embedded paths",
+        "".join(
+            f"worker {i} opened /workspace/projects/sample/src/module_{i}.py\n"
+            for i in range(100)
+        ),
+    )
+    part = "".join(f"worker {i} waiting on queue\n" for i in range(30))
+    yield "Repeated excerpt", part + "worker state changed\n" + part
+    yield (
         "Distinct messages",
         "".join(f"processed item {i} on queue {i % 3}\n" for i in range(250)),
     )

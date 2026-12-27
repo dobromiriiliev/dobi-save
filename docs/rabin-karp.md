@@ -35,7 +35,7 @@ flowchart TB
 
 ## The matching rule
 
-The scanner looks for **adjacent exact repeats** within one text field. It never compares against other conversations, files or earlier commands. Frequency and order can be evidence. If a warning separates two runs of retries, the warning stays between them.
+The Rabin–Karp scanner looks for **adjacent exact repeats** within one text field. A [separate four-line index](markers.md#repeated-excerpts) handles exact passages with other text in between. It never compares against other conversations, files or earlier commands. Frequency and order can be evidence. If a warning separates two runs of retries, the warning stays between them.
 
 | Incoming sequence | Possible result |
 | --- | --- |
@@ -62,10 +62,10 @@ The algorithm picks the first useful adjacent match at each position. It does no
 | --- | --- |
 | 2–64 lines per candidate | Bounds the search for a period. A longer repeated block may pass through |
 | More than 32,768 lines in a field | Skips the multi-line index. Other compact formats can still apply |
-| Less than 4,096 bytes in a field | Leaves the text alone |
-| Less than 20% savings after packing | Uses the original field |
+| Fewer than 1,024 characters | Leaves the field alone |
+| Under 4,096 bytes or less than 20% savings | Skips the original packing formats. [Other formats](markers.md) have separate thresholds |
 | Over 2 MiB in a live input event | Skips the whole event |
-| Over 7,000 bytes in a Codex replacement | Leaves the original client result in place |
+| Over 7,000 bytes in a direct Codex post-hook replacement | Leaves the original client result in place |
 
 The [test suite](../tests/test_blocks.py) forces every fingerprint to collide, changes a line in the middle of a run, checks boundary widths and reconstructs 250 seeded random inputs from match spans. This verifies the matching decisions. A separate [paired evaluation](format.md) is needed to test the quality of a model answer.
 

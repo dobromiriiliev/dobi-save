@@ -9,10 +9,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.4.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.5.0 token-use-harness install
 ```
 
-**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.4.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.5.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 token-use-harness.pyz install --dry-run
@@ -107,9 +107,12 @@ for (const cmd of ["cat harness-demo.log", "cat harness-demo.log # token-use-har
 | Many identical neighboring lines | One line with the total count, including the displayed copy |
 | Five or more adjacent paths sharing a long directory | The prefix once, then the ordered suffixes. Prepend the prefix to each of the stated number of lines |
 | A line of at least 64 test dots with optional percentage | The dot count plus the original percentage |
+| Consecutive tab, colon or dash line numbers | An inclusive range every 12–40 lines with the padding width and separator. Source text stays in order |
+| A repeated directory inside messages | A single definition followed by text using the local abbreviation `@P/` |
+| Two identical excerpts separated by other text | A numbered excerpt, the intervening text and a reference to that excerpt |
 | Distinct errors, warnings, blank separators and summaries | Kept in order. Identical adjacent copies can carry a count |
 
-The filter considers UTF-8 text fields of at least 4,096 bytes and keeps a rewrite only when packing saves at least 20% of that field before client formatting. It skips input events over 2 MiB, detected terminal control sequences, common JSON and patch patterns, and already marked text. These checks are heuristic. For exact source, machine-readable text, literal whitespace, exit status or line numbering, use the raw marker on the original command. Avoid repeating commands with side effects.
+The filter skips fields shorter than 1,024 characters. The original formats need at least 4,096 bytes and save at least 20%. The [new formats](markers.md) require a reduction of at least 128 bytes and 5% of the field. All byte counts use UTF-8 before client formatting. It skips input events over 2 MiB, detected terminal control sequences, common JSON and patch patterns, and already marked text. These checks are heuristic. For exact source, machine-readable text, literal whitespace, exit status or line numbering, use the raw marker on the original command. Avoid repeating commands with side effects.
 
 - **Codex** uses [PostToolUse result replacement](https://learn.chatgpt.com/docs/hooks#posttooluse). A hook may be labeled “Stopped” while the model continues with the compact result. When the event contains plain text without reliable exit metadata, only simple `cat`, `head`, `tail`, `ls`, `rg`, `grep`, `egrep`, `fgrep`, `tree`, `fd` and `git ls-files` lookups qualify. Pipelines and compound commands pass through. A structured replacement retains the metadata supplied. Replacements over 7,000 UTF-8 bytes pass through. Nested Code Mode tools can receive the original data unless the [optional adapter](#codex-code-mode) handles the lookup first.
 - **Claude Code** uses [updatedToolOutput](https://code.claude.com/docs/en/hooks#posttooluse-decision-control). It processes stdout and stderr separately, preserving the surrounding result fields. Failed calls that return only a string pass through.
@@ -124,7 +127,7 @@ The filter considers UTF-8 text fields of at least 4,096 bytes and keeps a rewri
 
 The installer respects [Codex instruction precedence](https://learn.chatgpt.com/docs/agent-configuration/agents-md) and uses [Claude Code user memory](https://code.claude.com/docs/en/memory). It adds one default matcher, merges existing JSON keys and preserves other hooks. The Code Mode option also installs `token-use-harness/code_mode.py` and a separate Bash pre-hook in Codex. JSON formatting may change. The marked guidance is appended. Each selected profile also gets a standalone `token-use-harness/hook.py` and a `token-use-harness/state.json` recording the interpreter, file hash and information needed for removal. No project files or trust records are written.
 
-Run `install` again with the desired flags to refresh the interpreter or upgrade using a newer release. Run `uninstall` with the same profile directories to remove the managed files and entries. Start a new session after changes. Settings added outside the managed entries are kept. Empty profile directories can remain.
+Run `install` again with the desired flags to refresh the interpreter or upgrade using a newer release. Both Codex hook commands carry a version identifier for the shared filter. After a filter change, check each configured hook in `/hooks` and trust it only after review. Run `uninstall` with the same profile directories to remove the managed files and entries. Start a new session after changes. Settings added outside the managed entries are kept. Empty profile directories can remain.
 
 ## Troubleshooting
 

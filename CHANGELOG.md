@@ -1,5 +1,13 @@
 # Release history
 
+## [0.5.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.5.0)
+
+- Preserve the text of numbered lines while recording contiguous ranges, padding and separators.
+- Abbreviate one repeated directory per field and reference exact repeated passages separated by other text.
+- Compare independent formats by UTF-8 size, keep the original thresholds for existing formats and retain raw mode and exclusions.
+- Add three synthetic demo cases, [marker documentation](docs/markers.md) and independent reconstruction tests.
+- Upgrade with `install`, then review each changed Codex hook. The shared filter changed. Code Mode still recognizes the same commands.
+
 ## [0.4.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.4.0)
 
 - Add an [opt-in Code Mode adapter](docs/install.md#codex-code-mode) for Codex on Bash and zsh. Nested JavaScript now receives compact stdout on supported lookups.
