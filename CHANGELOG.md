@@ -1,5 +1,12 @@
 # Release history
 
+## [0.4.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.4.0)
+
+- Add an [opt-in Code Mode adapter](docs/install.md#codex-code-mode) for Codex on Bash and zsh. Nested JavaScript now receives compact stdout on supported lookups.
+- Keep the original direct Bash and Claude Code filters. Preserve exclusions, original stream bytes on fallback and the exit status of a failed read.
+- Use `install codex --code-mode` to enable, `status codex` to check, and `install codex --no-code-mode` to remove just the adapter. Review the new pre-hook separately in Codex.
+- Cover real shell pipelines, raw mode, unsupported command shapes, adapter ownership, upgrades and uninstall in the test suite.
+
 ## [0.3.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.3.0)
 
 - Detect adjacent repeated blocks of 2–64 lines using Rabin–Karp fingerprints and exact comparisons.

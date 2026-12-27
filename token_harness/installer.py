@@ -58,6 +58,20 @@ def add_commands(commands):
                 action="store_true",
                 help="enable the instruction block",
             )
+            adapter = parser.add_mutually_exclusive_group()
+            adapter.add_argument(
+                "--code-mode",
+                dest="code_mode",
+                action="store_true",
+                default=None,
+                help="opt in to Codex PreToolUse filtering for nested Bash/zsh lookups",
+            )
+            adapter.add_argument(
+                "--no-code-mode",
+                dest="code_mode",
+                action="store_false",
+                help="remove the Codex Code Mode adapter",
+            )
             skip = parser.add_mutually_exclusive_group()
             skip.add_argument(
                 "--skip-command",
@@ -280,6 +294,124 @@ def guidance_change(path, old, enabled, state):
     return Change(path, data, content + (b"\n" * gap) + GUIDANCE)
 
 
+def check_adapter(script, skips):
+    """Check the wrapper and the byte filter without executing a shell string."""
+    cmd = [sys.executable, "-I", "-S", "-B", str(script)]
+    event = dict(
+        hook_event_name="PreToolUse",
+        tool_name="Bash",
+        tool_use_id="exec-00000000-0000-4000-8000-000000000000",
+        tool_input={"command": "cat fixture.log"},
+    )
+    try:
+        pre = subprocess.run(
+            [*cmd, "pre", "test"], input=dump(event), capture_output=True, timeout=5
+        )
+        reply = json.loads(pre.stdout)["hookSpecificOutput"]
+        pipe = reply["updatedInput"]["command"]
+        if (
+            pre.returncode
+            or "cat fixture.log" not in pipe
+            or not pipe.endswith(" filter")
+        ):
+            raise ValueError
+        sample = b"checking the queue\nwaiting for a retry\n" * 200 + b"failure"
+        filtered = subprocess.run(
+            [*cmd, "filter"], input=sample, capture_output=True, timeout=5
+        )
+        if (
+            filtered.returncode
+            or not filtered.stdout.startswith(b"[tuh:block 2 lines x200]")
+            or not filtered.stdout.endswith(b"failure")
+        ):
+            raise ValueError
+        if skips:
+            event["tool_input"]["command"] = "cat " + skips[0]
+            excluded = subprocess.run(
+                [*cmd, "pre", "test", *skips],
+                input=dump(event),
+                capture_output=True,
+                timeout=5,
+            )
+            if excluded.returncode or excluded.stdout:
+                raise ValueError
+    except (KeyError, ValueError, TypeError, subprocess.TimeoutExpired, OSError) as exc:
+        raise ValueError(
+            "Code Mode adapter self-test failed. Check Python and SHELL (bash or zsh)."
+        ) from exc
+    print(
+        "codex: Code Mode adapter configured, nested lookup and stdout filter checks passed"
+    )
+
+
+def plan_adapter(folder, hooks, state, args, interpreter, skips):
+    """Keep PreToolUse ownership separate from the original Bash hook."""
+    path = folder / "code_mode.py"
+    previous = read(path)
+    old = state.get("code_mode")
+    groups = hooks.get("PreToolUse", [])
+    if not isinstance(groups, list):
+        raise ValueError("Expected a list of PreToolUse groups")
+    entries = [
+        g for g in groups if FOLDER + "/" + path.name in str(g).replace("\\", "/")
+    ]
+    index = len(groups)
+    if old is not None:
+        if (
+            not isinstance(old, dict)
+            or type(old.get("created")) is not bool
+            or previous is None
+            or old.get("digest") != sha(previous)
+        ):
+            raise ValueError(f"Missing or changed Code Mode adapter at {path}")
+        group = command_group(
+            state["python"],
+            path,
+            "pre",
+            sha((old["digest"] + state["digest"]).encode()),
+            state.get("skip_commands", []),
+        )
+        if entries != [group]:
+            raise ValueError("Missing, modified or duplicate Code Mode hook")
+        index = groups.index(group)
+    elif previous is not None or entries:
+        raise ValueError(f"Unmanaged Code Mode adapter at {path}")
+    enabled = old is not None
+    if args.cmd == "install" and args.code_mode is not None:
+        enabled = args.code_mode
+    if args.cmd == "uninstall" or not enabled:
+        if old is None:
+            return []
+        groups.pop(index)
+        if not groups and old["created"]:
+            del hooks["PreToolUse"]
+        del state["code_mode"]
+        return [Change(path, previous, None)]
+    source = files("token_harness").joinpath(path.name).read_bytes()
+    if args.cmd == "status":
+        if previous != source:
+            raise ValueError("Run install again to refresh the Code Mode adapter")
+        check_adapter(path, skips)
+        return []
+    if os.name != "posix" or Path(os.environ.get("SHELL", "")).name not in (
+        "bash",
+        "zsh",
+    ):
+        raise ValueError("Code Mode requires bash or zsh on a POSIX system")
+    state["code_mode"] = dict(
+        digest=sha(source), created=old["created"] if old else "PreToolUse" not in hooks
+    )
+    # Review the adapter again if it or its shared filter changes.
+    token = sha(
+        (
+            sha(source) + sha(files("token_harness").joinpath("hook.py").read_bytes())
+        ).encode()
+    )
+    groups[index : index + 1] = [command_group(interpreter, path, "pre", token, skips)]
+    hooks["PreToolUse"] = groups
+    return [Change(path, previous, source)]
+
+
 def plan(client, args):
     root, config_name = profile(client)
     folder = root / FOLDER
@@ -305,7 +437,8 @@ def plan(client, args):
         Path(getattr(sys, "_base_executable", None) or sys.executable).resolve()
     )
     if state_bytes is not None:
-        if state.get("version") != 1 or state.get("client") != client:
+        expected_version = 2 if client == "codex" and "code_mode" in state else 1
+        if state.get("version") != expected_version or state.get("client") != client:
             raise ValueError(f"Unrecognized installation at {folder}")
         if previous is None or state.get("digest") != sha(previous):
             raise ValueError(
@@ -388,6 +521,16 @@ def plan(client, args):
     if disabled:
         print("claude: disableAllHooks is set. Hooks will stay disabled.")
     skips = state.get("skip_commands", [])
+    if install:
+        if args.clear_skips:
+            skips = []
+        elif args.skip_command:
+            skips = validate_skips(args.skip_command)
+    adapter = []
+    if client == "codex":
+        adapter = plan_adapter(folder, hooks, state, args, interpreter, skips)
+        # Older installers cannot safely remove the additional entry.
+        state["version"] = 2 if "code_mode" in state else 1
     if checking:
         if previous != source or not Path(state["python"]).is_file():
             raise ValueError(f"Run install again to refresh {client}")
@@ -397,10 +540,6 @@ def plan(client, args):
             print(f"{client}: excluded command names: {', '.join(skips)}")
         return [], not disabled
     if install:
-        if args.clear_skips:
-            skips = []
-        elif args.skip_command:
-            skips = validate_skips(args.skip_command)
         state.update(python=interpreter, digest=sha(source), skip_commands=skips)
         groups[index : index + 1] = [
             command_group(interpreter, script, client, state["digest"], skips)
@@ -416,7 +555,7 @@ def plan(client, args):
     new = None if not obj and "file" in created else dump(obj)
     if new is not None and obj == parse(original, config):
         new = original
-    runtime = [
+    runtime = adapter + [
         Change(script, previous, source if install else None),
         Change(manifest, state_bytes, dump(state) if install else None),
     ]
@@ -433,6 +572,8 @@ def manage(args):
         raise ValueError(
             "Use separate configuration directories for Codex and Claude Code"
         )
+    if args.cmd == "install" and args.target == "claude" and args.code_mode is not None:
+        raise ValueError("Code Mode options apply to Codex only")
     changes, ok = [], True
     for client in clients:
         selected, valid = plan(client, args)
@@ -465,7 +606,7 @@ def manage(args):
     if args.cmd != "uninstall" and (ok or args.cmd == "install"):
         if "codex" in clients:
             print(
-                "Codex: review and trust this hook in /hooks before first use or after changes."
+                "Codex: review and trust the managed hooks in /hooks before first use or after changes."
             )
         if "claude" in clients:
             print(

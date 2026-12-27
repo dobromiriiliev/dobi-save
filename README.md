@@ -2,7 +2,7 @@
 
 **Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
 
-[Download v0.3.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.3.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Download v0.4.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
@@ -13,23 +13,25 @@ Python 3.10+ · Standard library only · No API keys · No telemetry · Works of
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.3.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.4.0 token-use-harness install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.3.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 token-use-harness.pyz install
 ```
 
+**Using Codex Code Mode in Bash or zsh?** Add `--code-mode` to the install command. For an existing installation, run `python3 token-use-harness.pyz install codex --code-mode`. This enables automatic filtering inside supported nested lookups. It changes the text JavaScript receives, so use raw mode for parsing. [Compatibility and limits](docs/install.md#codex-code-mode)
+
 Open a new session after installing.
 
 | Client | Activation | What changes |
 | --- | --- | --- |
-| **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review the new Bash command and trust it if you agree | One user hook in `hooks.json` plus optional global instructions |
+| **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, optional Code Mode `PreToolUse` hook and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.3.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.4.0/SHA256SUMS)
 
 ### Already using a context tool?
 
@@ -57,12 +59,12 @@ These are **UTF-8 byte counts before client formatting**. The examples deliberat
 
 ## How the filter works
 
-1. **Choose eligible output.** The hook receives the completed Bash result. It skips small text, marked results, excluded commands, common patches and structured data patterns.
+1. **Choose eligible output.** The default hook receives the completed Bash result. The Code Mode adapter filters stdout before JavaScript reads it. It skips small text, marked results, excluded commands, common patches and structured data patterns.
 2. **Find repeated blocks.** Rabin–Karp fingerprints flag adjacent groups of 2–64 lines. Each candidate must match the original lines exactly. The filter keeps one copy and the total count. A changed line breaks the match.
 3. **Shorten other repetition.** Identical neighboring lines, repeated directory prefixes and long rows of test progress dots have separate compact formats.
 4. **Check the benefit.** The hook needs at least 4,096 input bytes and a 20% reduction in the text field. Otherwise the client receives its original result.
 
-The original command, local file and permissions stay intact. For exact source, line numbers or machine-readable output, use raw mode. When Codex supplies plain text without an exit code, only simple lookups qualify and the result flags the missing status. [How the matcher works](docs/rabin-karp.md) · [Client-specific limits](docs/install.md#what-runs-automatically)
+The default hook leaves commands intact. The optional Code Mode adapter wraps selected reads in a local stdout pipeline. For exact source, line numbers or machine-readable output, use raw mode. When Codex supplies plain text without an exit code, only simple lookups qualify and the result flags the missing status. [How the matcher works](docs/rabin-karp.md) · [Client-specific limits](docs/install.md#what-runs-automatically)
 
 ## Audit your own logs
 
@@ -79,6 +81,8 @@ Each worker handles one complete file. That keeps a repeated block together even
 | Goal | Command with the downloaded file |
 | --- | --- |
 | Preview changes to one client | `python3 token-use-harness.pyz install codex --dry-run` |
+| Enable nested lookups | `python3 token-use-harness.pyz install codex --code-mode` |
+| Remove just the Code Mode adapter | `python3 token-use-harness.pyz install codex --no-code-mode` |
 | Test installed filters with synthetic data | `python3 token-use-harness.pyz status` |
 | Add guidance to an existing hooks-only profile | `python3 token-use-harness.pyz install --with-guidance` |
 | Clear exclusions | `python3 token-use-harness.pyz install --clear-skips` |
@@ -87,7 +91,7 @@ Each worker handles one complete file. That keeps a repeated block together even
 
 ### Privacy and troubleshooting
 
-The hook reads the single event the client sends it. It never opens chat histories, uploads data, stores command output or executes the text it sees. It cannot redact secrets. Your client still applies its own processing and retention rules.
+Each hook reads a single event. The optional Code Mode filter reads the selected command’s stdout. It never opens chat histories, uploads data, stores command output or executes command text itself. With Code Mode enabled, Codex runs the rewritten lookup. It cannot redact secrets. Your client still applies its own processing and retention rules.
 
 - **No visible change?** Run `status`, verify the hook in a new session and try [the synthetic log](docs/install.md#see-it-work-in-a-session). The terminal panel may display the full log while the model gets the short version.
 - **Using another Bash hook?** Check its behavior before combining result replacements. Exclude commands it already handles. Per-project or managed policies can also affect activation.

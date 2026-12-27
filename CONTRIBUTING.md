@@ -34,6 +34,7 @@ The tests create temporary profiles. No accounts or model calls are needed. For 
 | Module | Responsibility |
 | --- | --- |
 | [hook.py](token_harness/hook.py) | Standalone event handling, Rabin–Karp matching and text formatting |
+| [code_mode.py](token_harness/code_mode.py) | Optional nested Codex lookup selection, input rewrite and bounded stdout filtering |
 | [installer.py](token_harness/installer.py) | Profile discovery, settings merge, local smoke tests and rollback |
 | [audit.py](token_harness/audit.py) and [demo.py](token_harness/demo.py) | Offline size measurements and reproducible examples |
 | [compare.py](token_harness/compare.py) and [usage.py](token_harness/usage.py) | Matched comparisons and normalized counters |
