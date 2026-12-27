@@ -66,9 +66,10 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   const a = await read(mem, r, undefined, undefined, ["earlier text"]);
   assert.equal(a.out, "[tuh:read 1]\n" + body);
   const b = await read(mem, {...r,output:changed});
-  assert.match(b.out, /\[tuh:r1:1-56\]\nWARNING changed 56 sample/);
+  assert.match(b.out, /\[r1:1-56\]\nWARNING changed 56 sample/);
   assert.equal(b.ctx.tuh.recall(2), changed);
   assert.equal(b.ctx.tuh.view(1), body);
+  assert.equal(b.ctx.tuh.slice(1,1,1,5), body.slice(0,5));
   assert.equal((await read(new Map(), r)).out, a.out);
   for (const extra of [
     {exit_code:1},{session_id:0},{timed_out:true},{interrupted:true},
@@ -102,7 +103,7 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   const fresh = new Map();
   const compact = await read(fresh, target);
   assert(compact.out.includes("[tuh:lines 1000-1069 width 0 :]"));
-  assert(compact.out.includes("[tuh:here:"));
+  assert(compact.out.includes("[here:"));
   assert(compact.out.includes("WARNING visible\r\n"));
   assert.equal(target.output, source);
   assert.equal(compact.ctx.tuh.recall(1), source);
@@ -121,7 +122,7 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   assert(mixed.out.includes("[tuh:rows 42] worker # rate #"));
   assert.equal(mixed.ctx.tuh.rows(1,3,4), "worker 0 rate 2\nworker 1 rate 3");
   assert.equal(mixed.ctx.tuh.recall(1), mix.output);
-  assert((await read(state, mix)).out.includes("[tuh:expand r1:3-44]"));
+  assert((await read(state, mix)).out.includes("[+r1:3-44]"));
   assert.equal((await read(state, mix, "cat x # token-use-harness:raw")).out, mix.output);
   assert.equal((await read(state, mix, "skip-tool x")).out, mix.output);
   vm.runInNewContext(preload([]).toString(), {});

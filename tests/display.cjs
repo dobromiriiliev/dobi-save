@@ -18,15 +18,15 @@ const show = make();
 show(cmd, result(long));
 assert.equal(shown, "[tuh:read 1]\n" + long);
 make()(cmd, result(altered));
-assert.match(shown, /tuh:r1:1-39/);
-assert.match(shown, /tuh:r1:41-81/);
+assert.match(shown, /\[r1:1-39/);
+assert.match(shown, /\[r1:41-81/);
 assert.match(shown, / α 39 changed \nWARNING important/);
 assert.equal(show.recall(2), altered);
 assert.equal(show.view(1), long);
 assert.equal(show.view(2), shown.slice(shown.indexOf("\n") + 1));
 show(cmd, result(altered));
 assert.match(shown, /WARNING important/);
-assert.doesNotMatch(shown, /tuh:r2:/);
+assert.doesNotMatch(shown, /\[r2:/);
 make("two")(cmd, result(long));
 assert.equal(shown, "[tuh:read 1]\n" + long);
 
@@ -49,7 +49,7 @@ const clip = header + long + "…23 tokens truncated…\n" + long;
 show(cmd, result(clip));
 assert.ok(shown.includes(header));
 assert.ok(shown.includes("…23 tokens truncated…"));
-assert.ok(/\[tuh:(?:expand )?r\d+:/.test(shown));
+assert.ok(/\[\+?r\d+:/.test(shown));
 assert.equal(show.recall(4), clip);
 
 const binary = "plain\n" + "\0a".repeat(900) + "\n\0tail\nWARNING \0problem\nkeep\n";
@@ -61,29 +61,40 @@ assert.ok(shown.includes("omitted original lines 2-3, recall 1"));
 assert.ok(shown.endsWith("WARNING \0problem\nkeep\n"));
 assert.equal(preview.recall(1), binary);
 preview(cmd, result(long));
-assert.ok(!/\[tuh:(?:expand )?r\d+:/.test(shown));
+assert.ok(!/\[\+?r\d+:/.test(shown));
 preview.clear();
 assert.throws(() => preview.recall(1), RangeError);
 
 const evict = make("eviction");
-for (let i = 0; i < 320; i++) evict(cmd, result(long + i));
+for (let i = 0; i < 384; i++) evict(cmd, result(long + i));
 assert.equal(evict.recall(1), long + 0);
-evict(cmd, result(long + 320));
+evict(cmd, result(long + 384));
 assert.throws(() => evict.recall(1), RangeError);
-assert.equal(evict.recall(321), long + 320);
-for (let i = 0; i < 39; i++) evict(cmd, result(String.fromCharCode(97 + i).repeat(65000)));
-assert.throws(() => evict.recall(321), RangeError);
+assert.equal(evict.recall(385), long + 384);
+for (let i = 0; i < 53; i++) evict(cmd, result(String.fromCharCode(97 + i).repeat(65000)));
+assert.throws(() => evict.recall(385), RangeError);
 const reads = data.get("tuh/display/v1/eviction").reads;
-assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <= 2304 * 1024);
+assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <= 3072 * 1024);
 
 // Independently decode the rows for each visible body. Keep offsets stable.
 // Control lines are never valid sources. Use only visible definitions.
 function decodeRows(lines) {
-  const defs = new Map(), rows = lines.slice();
+  const defs = new Map(), patterns = new Map(), rows = lines.slice();
   for (let i = 0; i < lines.length; ++i) {
     const label = /^\[tuh:literal (@[A-H]:) = (.+)\]$/s.exec(lines[i]);
     const table = /^\[tuh:rows (\d+)\] (.*)$/s.exec(lines[i]);
-    if (label) {
+    const pattern = /^\[tuh:template (~[A-P]:) = (.*)\]$/s.exec(lines[i]);
+    if (pattern) {
+      assert(!patterns.has(pattern[1]));
+      patterns.set(pattern[1], pattern[2]);
+    } else if (patterns.has(lines[i].slice(0,3))) {
+      const cells = lines[i].slice(3).split("|");
+      rows[i] = patterns.get(lines[i].slice(0,3)).replace(/#/g, () => {
+        assert(cells.length);
+        return cells.shift();
+      });
+      assert.equal(cells.length,0);
+    } else if (label) {
       assert.equal(i, defs.size);
       assert(!defs.has(label[1]));
       defs.set(label[1], label[2]);
@@ -114,9 +125,21 @@ function expand(show, display) {
   const id = Number(/^\[tuh:read (\d+)\]$/.exec(header)[1]);
   const decoded = decodeRows(lines), out = [];
   for (const [offset, line] of lines.entries()) {
-    const ref = /^\[tuh:(?:(expand )?r(\d+)|here):(\d+)(?:-(\d+))?\]$/.exec(line);
+    const ref = /^\[(?:(\+)?r(\d+)|here):(\d+)(?:-(\d+))?\]$/.exec(line);
     const range = /^\[tuh:lines (\d+)-(\d+) width (\d+) (tab|space|:|-)\]$/.exec(line);
-    if (/^\[tuh:(?:literal |rows )/.test(line)) continue;
+    if (/^\[tuh:(?:template |literal |rows )/.test(line)) continue;
+    const slice = /\[r(\d+):(\d+)@(\d+)-(\d+)\]/.exec(line);
+    if (slice) {
+      const [source, row, first, last] = slice.slice(1).map(Number);
+      assert(source < id);
+      const prior = show.view(source).split("\n")[row-1];
+      assert(!prior.includes("[tuh:") && !/\[(?:\+?r\d+|here):/.test(prior));
+      assert(first >= 1 && last <= prior.length && last >= first);
+      const value = prior.substring(first-1, last);
+      assert.equal(value, show.slice(source, row, first, last));
+      out.push(line.replace(slice[0], () => value));
+      continue;
+    }
     if (ref) {
       const source = Number(ref[2]), from = Number(ref[3]), to = Number(ref[4] || ref[3]);
       const local = !ref[2];
@@ -126,7 +149,7 @@ function expand(show, display) {
       const rows = decodeRows(body).slice(from-1,to);
       assert.equal(rows.length, to - from + 1);
       assert.equal(Boolean(ref[1]), rows.some((v,j) => v !== body[from-1+j]));
-      assert(!rows.some(s => /@(?:[A-H]):|\[tuh:/.test(s)));
+      assert(!rows.some(s => /@(?:[A-H]):|\[tuh:|\[(?:\+?r\d+|here):\d/.test(s)));
       if (!local) assert.equal(show.rows(source,from,to),rows.join("\n"));
       out.push(...rows);
     } else if (range) {
@@ -162,13 +185,13 @@ const combined = plain + "\n" + rows + "\n" + warn + "\n";
 hybrid(cmd, result(plain));
 hybrid(cmd, result(combined));
 assert.match(shown, /\[tuh:literal @A: = /);
-assert.match(shown, /\[tuh:r1:/);
+assert.match(shown, /\[r1:/);
 assert(shown.endsWith(warn + "\n"));
 assert.equal(expand(hybrid, shown), combined);
 assert.equal(hybrid.recall(2), combined);
 hybrid(cmd, result(combined));
 assert.equal(expand(hybrid, shown), combined);
-assert(!shown.includes("[tuh:r2:"));
+assert(!shown.includes("[r2:"));
 const collision = make("collision");
 collision(cmd, result(rows + "\n@A: already in use"));
 assert(!shown.includes("[tuh:literal"));
@@ -178,7 +201,7 @@ const short = "ok/part/17|local/row/23|".repeat(4) + "ok/part";
 const cheap = "q".repeat(100);
 dense(cmd, result(short + "\n" + "x".repeat(555) + "\n" + cheap));
 dense(cmd, result(short + "\n" + "y".repeat(555) + "\n" + cheap));
-assert(shown.includes("[tuh:r1:1]"));
+assert(shown.includes("[r1:1]"));
 assert(shown.endsWith(cheap));
 
 // Cross the former read cap, then reuse early material without touching
@@ -187,11 +210,11 @@ const aged = make("history");
 aged(cmd, result(long));
 for (let i = 0; i < 80; i++) aged(cmd, result("item " + i + "x".repeat(620)));
 aged(cmd, result(altered));
-assert.match(shown, /tuh:r1:1-39/);
+assert.match(shown, /\[r1:1-39/);
 assert.equal(expand(aged, shown), altered);
 aged.clear();
 aged(cmd, result(altered));
-assert(!/\[tuh:(?:expand )?r\d+:/.test(shown));
+assert(!/\[\+?r\d+:/.test(shown));
 assert.equal(expand(aged, shown), altered);
 
 // Mixed line endings, a blank row, an unchanged diagnostic and an in-body
@@ -200,12 +223,12 @@ const windows = make("windows");
 const crlf = long.replaceAll("\n", "\r\n");
 const repeated = crlf + "\r\nWARNING check this\r\n" + crlf + "done\n";
 windows(cmd, result(repeated));
-assert.match(shown, /\[tuh:here:1-80\]/);
+assert.match(shown, /\[here:1-80\]/);
 assert(shown.includes("WARNING check this\r\n"));
 assert.equal(expand(windows, shown), repeated);
 assert.equal(windows.recall(1), repeated);
 windows(cmd, result(repeated));
-assert(shown.includes("tuh:r1:"));
+assert(shown.includes("[r1:"));
 assert.equal(expand(windows, shown), repeated);
 for (const unsafe of ["\rprogress", "\r\r\n", "\u001b[31m"]) {
   windows(cmd, result(crlf + unsafe));
@@ -225,7 +248,7 @@ for (const sep of ["\t", " ", ":", "-"]) {
   assert(shown.includes(" 1002" + sep + "WARNING changed\r\n"));
   assert.equal(expand(numbered, shown), list);
   numbered(cmd, result(list));
-  assert.match(shown, /\[tuh:(?:expand )?r1:/);
+  assert.match(shown, /\[\+?r1:/);
   assert.equal(expand(numbered, shown), list);
   assert.equal(numbered.recall(2), list);
 }
@@ -240,8 +263,8 @@ const many = Array.from({length:205}, (_,i) =>
   (1000 + i) + ": " + phrase + "#" + i).join("\n") + "\n";
 const rich = many + plain + "\n" + warn + "\n" + plain;
 layered(cmd, result(rich));
-for (const label of ["literal", "lines 1000-1095 width 0 :", "here:"]) {
-  assert(shown.includes("[tuh:" + label));
+for (const label of ["[tuh:literal", "[tuh:lines 1000-1095 width 0 :", "[here:"]) {
+  assert(shown.includes(label));
 }
 assert.equal(expand(layered, shown), rich);
 layered(cmd, result(rich));
@@ -278,12 +301,12 @@ for (const args of [[1,0], [1,1], [1,2,1], [1,1.1], [1,2,46]]) {
 const diff = measured.replace(points[11], "WARNING important value")
   .replace(points[32], "sample=# this stays visible");
 metrics(cmd,result(diff));
-assert.match(shown, /\[tuh:expand r1:2-12\]\nWARNING important value\r\n/);
+assert.match(shown, /\[\+r1:2-12\]\nWARNING important value\r\n/);
 assert(shown.includes("sample=# this stays visible\r\n"));
 assert.equal(expand(metrics,shown), diff);
 assert.equal(metrics.recall(2), diff);
 metrics(cmd,result(measured));
-assert(!shown.includes("expand r2:"));
+assert(!shown.includes("+r2:"));
 assert.equal(expand(metrics,shown), measured);
 const marked = make("reserved");
 const hashes = points.map(row => row + "#").join("\n");
@@ -297,7 +320,7 @@ aliasPair(cmd,result(pair));
 assert(shown.includes("[tuh:literal "));
 assert.equal(expand(aliasPair,shown),pair);
 aliasPair(cmd,result(pair));
-assert(shown.includes("[tuh:expand r1:"));
+assert(shown.includes("[+r1:"));
 assert.equal(expand(aliasPair,shown),pair);
 const documents = make("documents");
 const structured = JSON.stringify({rows: points, text: 'quoted " ] }', values:[true, false, null]},null,2);
@@ -313,6 +336,86 @@ assert.equal(expand(documents,shown),mixed);
 assert.equal(documents.recall(1), mixed);
 documents.clear();
 assert.throws(() => documents.rows(1,1),RangeError);
+
+// A repeated prefix and suffix can be reused independently, including
+// an astral character. Each slice points directly to a plain source.
+const edits = make("edits");
+const section = "🌎/" + Array.from({length:34}, (_,i) => "dir-" + (13*i+1)).join("/") + "/";
+const suffix = section.replaceAll("dir-", "item-");
+const original = section + "old\nold " + suffix + "\n" + "x".repeat(550);
+const revised = section + "new\nnew " + suffix + "\nWARNING " + section + "new";
+edits(cmd, result(original));
+assert.equal(expand(edits, shown), original);
+edits(cmd, result(revised));
+assert.equal(expand(edits, shown), revised);
+assert.equal(edits.recall(2), revised);
+assert(shown.includes("WARNING " + section + "new"));
+assert(shown.includes("[r1:1@1-" + section.length + "]new"));
+assert(shown.includes("new[r1:2@4-" + (4+suffix.length) + "]"));
+assert.equal(edits.slice(1,1,1,2), "🌎");
+for (const args of [[1,1,1,1], [1,1,2,3], [1,1,0,2], [1,1,1,9e5],
+                    [1,1,3,2], [1,1,3,3.5], [2,1,1,5], [2,2,1,2]]) {
+  assert.throws(() => edits.slice(...args), RangeError);
+}
+edits(cmd,result(revised));
+assert.equal(expand(edits, shown), revised);
+assert(!shown.includes("[r2:"));
+for (const collision of ["[here:1]", "[+r7:2-3]", "literal [r5:9@2-99] end"]) {
+  edits(cmd,result(revised + "\n" + collision));
+  assert.equal(shown, revised + "\n" + collision);
+}
+
+// A run need not be contiguous. Keep repeated samples separate from
+// unrelated headings, warnings and a row with a literal hole character.
+const series = make("series");
+const scattered = points.map((row,i) => row + "\r\n" + "WARNING id=" + i).join("\r\n") +
+  "\r\n# unchanged\r\n@B: ordinary text\n";
+series(cmd, result(scattered));
+assert.match(shown, /\[tuh:template ~A: = pid=07  sample=# rate=#, drift=#   \r\]/);
+assert(shown.includes("~A:000|-.1E+03|+0.00\nWARNING id=0\r\n"));
+assert.equal(series.rows(1,2),points[0] + "\r");
+assert.equal(expand(series,shown),scattered);
+assert.equal(series.recall(1),scattered);
+series(cmd, result(scattered));
+assert.equal(expand(series,shown),scattered);
+const reserved = make("reserved-pattern");
+reserved(cmd, result(scattered + "~A:000|-.1E+03|+0.00"));
+assert(!shown.includes("[tuh:template "));
+assert.equal(expand(reserved,shown),scattered + "~A:000|-.1E+03|+0.00");
+
+// A small display needs a net win before it can claim a read ID.
+const compact = make("small");
+const snippet = section + "old";
+compact(cmd, result(snippet));
+assert.equal(shown, snippet);
+assert.throws(() => compact.recall(1),RangeError);
+compact(cmd, result(original));
+compact(cmd, result(snippet));
+assert.equal(expand(compact,shown), snippet);
+assert.equal(compact.recall(2),snippet);
+// Deterministic mixed layouts. Exercise the full phrase dictionary,
+// CRLF, numbered rows, interleaved numeric columns and Unicode edits.
+for (let n = 0; n < 18; n++) {
+  const f = make("composite" + n);
+  const paths = Array.from({length:12}, (_,i) =>
+    String.fromCharCode(65+i) + "/data/" + ("ref_id_" + i + "/test-zone/").repeat(5));
+  const base = Array.from({length:105}, (_,i) => {
+    const which = (i * 7 + n) % 12;
+    if (i % 15 === 0) return "ERROR " + paths[which] + "keep";
+    if (i % 7 === 0) return "ready " + (i + n) + ".0 delta=" + i + "E-02 status=1";
+    return paths[which] + String.fromCodePoint(0x1f600 + i % 3) + " value " + i;
+  });
+  for (let k = 0; k < 4; k++) {
+    const input = base.map((line,i) => {
+      const value = k && i % (k+3) === 0 ? line + " > " + k : line;
+      return n % 3 === 0 ? (1000 + i) + ":" + value : value;
+    }).join(n % 2 ? "\r\n" : "\n");
+    f(cmd,result(input));
+    assert.equal(expand(f,shown),input);
+    assert.equal(f.recall(k+1),input);
+    assert(shown.includes("ERROR " + paths[n % 12] + "keep"));
+  }
+}
 
 const failed = createDisplay({...io, store: () => { throw Error("full"); }}, "full");
 failed(cmd, result(long));

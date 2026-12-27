@@ -45,6 +45,6 @@ function automatic(g, skip, budget) {
   tools.exec_command = execute;
   g.text = print;
   if (!("tuh" in g)) g.tuh = Object.freeze({
-    recall: show.recall, view: show.view, rows: show.rows, clear: show.clear
+    recall: show.recall, view: show.view, rows: show.rows, slice: show.slice, clear: show.clear
   });
 }

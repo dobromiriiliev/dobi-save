@@ -1,12 +1,19 @@
 # Release history
 
+## [0.12.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.12.0)
+
+- Cite exact parts of previous rows with `[r4:6@2-53]` and retrieve them with `tuh.slice(4, 6, 2, 53)`. Custom decoders should review the [new citation syntax](docs/display.md#read-and-resolve-references).
+- Share numeric patterns across separated measurements and compare phrase layouts when the dictionary fills.
+- Reuse shorter reads and retain up to 384 reads and 3,145,728 UTF-16 units per scope. Python hooks and existing exclusions are unchanged.
+- Save 25,942 additional displayed tokens (1.92%) over v0.11.0 in the [1,174-command Codex replay](docs/benchmark.md).
+
 ## [0.11.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.11.0)
 
 - Recognize data samples followed by plain text or code while preserving standalone JSON and JSON Lines.
 - Group numeric rows with exact spelling, try repeated phrases with two or more copies, and choose the smaller estimated display before printing.
-- Use shorter Code Mode citations and retrieve expanded rows with `tuh.rows(id, first, last)`. Review the [new marker syntax](docs/display.md#read-and-resolve-references) before using a custom decoder.
+- Use shorter Code Mode citations and retrieve expanded rows with `tuh.rows(id, first, last)`. Review the [v0.11.0 marker syntax](https://github.com/dobromiriiliev/token-use-harness/blob/v0.11.0/docs/display.md#read-and-resolve-references) before using a custom decoder.
 - Retain up to 320 reads and 2,359,296 UTF-16 code units per scope. Python hooks, command arguments and existing exclusions are unchanged.
-- Save 51,924 additional displayed tokens (4.62%) over v0.10.0 on an [847-command Codex replay](docs/benchmark.md).
+- Save 51,924 additional displayed tokens (4.62%) over v0.10.0 on an [847-command Codex replay](docs/benchmark-v0.11.0.md).
 
 ## [0.10.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.10.0)
 
@@ -14,7 +21,7 @@
 - Reuse repeated blocks within the current display. Reconstruct consecutive line numbers from explicit ranges and preserve Windows line endings.
 - Keep warnings visible, compare complete rows, and forbid references to aliases or other references. [Read the marker guide](docs/display.md#read-and-resolve-references).
 - Leave Python hooks, client settings, exclusions and direct Claude Code behavior unchanged.
-- Save 61,384 additional displayed tokens (6.24%) over v0.9.0 in a [622-command Codex replay](docs/benchmark.md). The combined reduction with a separate local filter was 21.87% with history retained and 11.55% with history cleared at each compaction.
+- Save 61,384 additional displayed tokens (6.24%) over v0.9.0 in a [622-command Codex replay](docs/benchmark-v0.10.0.md). The combined reduction with a separate local filter was 21.87% with history retained and 11.55% with history cleared at each compaction.
 
 ## [0.9.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.9.0)
 
