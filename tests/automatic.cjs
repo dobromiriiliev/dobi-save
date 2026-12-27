@@ -94,6 +94,21 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   ctx.tuh.clear();
   assert.throws(()=>ctx.tuh.recall(1),/unavailable/);
   assert.equal((await read(mem,r)).out, a.out);
+  // Number ranges and same-display references only affect the final print.
+  const repeated = body.replaceAll("\n", "\r\n") + "\r\n";
+  const numbered = Array.from({length:70}, (_,i) => (1000+i) + ":x " + i).join("\r\n");
+  const source = repeated + "WARNING visible\r\n" + repeated + numbered;
+  const target = {...r, output:source};
+  const fresh = new Map();
+  const compact = await read(fresh, target);
+  assert(compact.out.includes("[tuh:lines 1000-1069 width 0 :]"));
+  assert(compact.out.includes("[tuh:same here lines "));
+  assert(compact.out.includes("WARNING visible\r\n"));
+  assert.equal(target.output, source);
+  assert.equal(compact.ctx.tuh.recall(1), source);
+  assert.equal((await read(fresh, target, "cat file # token-use-harness:raw")).out, source);
+  assert.equal((await read(fresh, target, "/bin/skip-tool file")).out, source);
+  assert.equal((await read(fresh, {...target, output:compact.out})).out, compact.out);
   vm.runInNewContext(preload([]).toString(), {});
   console.log("Automatic Code Mode display and gRPC frame checks passed");
 })().catch(error => { console.error(error); process.exitCode=1; });

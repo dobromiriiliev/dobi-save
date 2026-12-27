@@ -4,7 +4,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   if (typeof scope !== "string" || !scope) throw new Error("A session scope is required");
   const key = "tuh/display/v1/" + scope;
   const skips = new Set(options.skip || []);
-  const limit = 384 * 1024; // UTF-16 code units of result text and rendered bodies.
+  // Count raw and rendered text together, in UTF-16 code units.
+  const maxReads = 256, limit = 1536 * 1024;
   const alert = /\b(?:errors?|warn(?:ings?)?|failed|failure|fatal|traceback|panic|denied)\b/i;
   const marker = "[tuh:";
   const initial = () => ({ next: 1, reads: [] });
@@ -80,48 +81,80 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     return header + out;
   }
 
-  function abbreviate(lines, reads) {
-    // Only index rows actually printed in earlier results. References are
-    // never expanded transitively. Compare the strings, including spaces.
-    const index = new Map();
-    const sources = [];
-    for (let i = reads.length - 1; i >= 0; --i) {
-      const { id, body } = reads[i];
-      if (!body) continue;
-      const rows = body.split("\n");
-      sources.push(rows);
-      for (let j = 0; j < rows.length && index.size < 24000; ++j) {
-        const row = rows[j];
-        if (!row.trim() || protectedRow(row) || alias.test(row)) continue;
-        const found = index.get(row) || [];
-        if (found.length < 6) found.push([id, sources.length - 1, j]);
-        index.set(row, found);
+  // A range describes consecutive source rows after expanding references
+  // and aliases. Never infer missing numbers or normalize indentation.
+  function packNumbers(lines) {
+    const out = [];
+    for (let i = 0; i < lines.length;) {
+      const match = /^( {0,12})([1-9][0-9]{0,8})([\t: -])/.exec(lines[i]);
+      if (!match || protectedRow(lines[i])) {
+        out.push(lines[i++]);
+        continue;
       }
+      const start = Number(match[2]), sep = match[3];
+      const width = match[1] ? match[1].length + match[2].length : 0;
+      const run = [];
+      while (i < lines.length && run.length < 96) {
+        const prefix = String(start + run.length).padStart(width) + sep;
+        if (!lines[i].startsWith(prefix) || protectedRow(lines[i])) break;
+        run.push(lines[i++].slice(prefix.length));
+      }
+      if (run.length < 12) {
+        out.push(...lines.slice(i - run.length, i));
+        continue;
+      }
+      const delimiter = sep === "\t" ? "tab" : sep === " " ? "space" : sep;
+      out.push("[tuh:lines " + start + "-" + (start + run.length - 1) +
+               " width " + width + " " + delimiter + "]", ...run);
+    }
+    return out;
+  }
+
+  function abbreviate(lines, reads = null) {
+    // Index only potential starting rows. Every match still compares
+    // full strings including whitespace, and stops at a protected row.
+    const out = [], index = new Map();
+    const wanted = reads && new Set(lines);
+    function remember(id, rows, j) {
+      const row = rows[j];
+      if ((wanted && !wanted.has(row)) || !row.trim() || protectedRow(row) || alias.test(row)) return;
+      const found = index.get(row) || [];
+      if (found.length < 12) found.push([id, rows, j]);
+      index.set(row, found);
+    }
+    // Bound history scanning independently of the comparison budget.
+    let scan = 98304;
+    for (let i = (reads?.length || 0) - 1; i >= 0 && scan > 0; --i) {
+      const { id, body } = reads[i];
+      const rows = body.split("\n");
+      for (let j = 0; j < rows.length && scan-- > 0; ++j) remember(id, rows, j);
     }
 
     let budget = 120000;
-    const out = [];
     for (let i = 0; i < lines.length;) {
       let best = null;
       if (budget > 0) {
-        for (const [id, source, j] of index.get(lines[i]) || []) {
-          const rows = sources[source];
+        for (const [id, rows, j] of index.get(lines[i]) || []) {
           let n = 0, size = 0;
           while (--budget > 0 && i+n < lines.length && lines[i+n] === rows[j+n]
                  && !protectedRow(lines[i+n]) && !alias.test(lines[i+n])) {
             size += lines[i+n].length + 1;
             n++;
           }
-          if (size < 72 || (best && n <= best.n)) continue;
-          if (size < 128 && pieces(lines.slice(i, i+n).join("\n")) < 16) continue;
+          if (size < 48 || (best && n <= best.n)) continue;
+          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 16) continue;
           best = { id, j, n };
         }
       }
       if (best) {
-        out.push("[tuh:same read " + best.id + " lines " + (best.j+1) + "-" + (best.j+best.n) + "]");
+        const where = best.id ? "read " + best.id : "here";
+        out.push("[tuh:same " + where + " lines " + (best.j+1) + "-" + (best.j+best.n) + "]");
         i += best.n;
       } else {
         out.push(lines[i++]);
+        // When matching within one display, only earlier printed rows
+        // can become sources. Inserted markers still count in offsets.
+        if (!reads) remember(null, out, out.length - 1);
       }
     }
     return out.join("\n");
@@ -161,14 +194,14 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const binary = raw.includes("\0");
     if (binary) {
       if (clipped.test(raw) || options.binaryPreview !== true || (raw.match(/\0/g) || []).length < 64) return raw;
-    } else if (/[\x00-\x08\x0b-\x1f\x7f]/.test(raw)) return raw;
+    } else if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)/.test(raw)) return raw;
+    // Keep the CR on a CRLF row. A bare CR is still a terminal control.
     const lines = raw.split("\n");
     if (lines.length > 8192) return raw;
     const saved = load(key) || initial();
     const id = saved.next;
     if (!Number.isSafeInteger(id) || id <= 0 || !Array.isArray(saved.reads)) return raw;
-    // More small reports fit under the same text budget.
-    const reads = saved.reads.slice(-63);
+    const reads = saved.reads.slice(1 - maxReads);
     // Leave room for the current result and its displayed representation.
     let size = reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0);
     while (size + 2 * raw.length > limit) {
@@ -176,8 +209,14 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       size -= first.raw.length + (first.view || "").length;
     }
     const history = reads.filter(r => !r.binary).map(r => ({ id: r.id, body: r.view || r.raw }));
-    const reused = binary ? preview(lines, id) : abbreviate(lines, history);
-    const shorter = binary ? reused : factor(reused, raw);
+    let shorter;
+    if (binary) {
+      shorter = preview(lines, id);
+    } else {
+      const reused = abbreviate(packNumbers(lines), history);
+      // Finalize definitions before choosing same-display line offsets.
+      shorter = abbreviate(factor(reused, raw).split("\n"));
+    }
     const view = shorter.length + 64 < raw.length ? shorter : null;
     if (binary && !view) return raw;
     reads.push({ id, raw, view, binary });

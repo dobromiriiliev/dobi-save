@@ -66,15 +66,15 @@ preview.clear();
 assert.throws(() => preview.recall(1), RangeError);
 
 const evict = make("eviction");
-for (let i = 0; i < 64; i++) evict(cmd, result(long + i));
+for (let i = 0; i < 256; i++) evict(cmd, result(long + i));
 assert.equal(evict.recall(1), long + 0);
-evict(cmd, result(long + 64));
+evict(cmd, result(long + 256));
 assert.throws(() => evict.recall(1), RangeError);
-assert.equal(evict.recall(65), long + 64);
-for (let i = 0; i < 8; i++) evict(cmd, result(String(i).repeat(65000)));
-assert.throws(() => evict.recall(65), RangeError);
+assert.equal(evict.recall(257), long + 256);
+for (let i = 0; i < 26; i++) evict(cmd, result(String.fromCharCode(65 + i).repeat(65000)));
+assert.throws(() => evict.recall(257), RangeError);
 const reads = data.get("tuh/display/v1/eviction").reads;
-assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <= 384 * 1024);
+assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <= 1536 * 1024);
 
 // Validate expansion using only markers and the actual visible bodies.
 // Definitions are local. A reference cannot refer to another reference,
@@ -83,20 +83,25 @@ function expand(show, display) {
   const [header, ...lines] = display.split("\n");
   const id = Number(/^\[tuh:read (\d+)\]$/.exec(header)[1]);
   const defs = new Map(), out = [];
-  for (const line of lines) {
+  for (const [offset, line] of lines.entries()) {
     const label = /^\[tuh:literal (@[A-H]:) = (.+)\]$/.exec(line);
-    const ref = /^\[tuh:same read (\d+) lines (\d+)-(\d+)\]$/.exec(line);
+    const ref = /^\[tuh:same (?:read (\d+)|here) lines (\d+)-(\d+)\]$/.exec(line);
+    const range = /^\[tuh:lines (\d+)-(\d+) width (\d+) (tab|space|:|-)\]$/.exec(line);
     if (label) {
       assert.equal(out.length, 0);
       assert(!defs.has(label[1]));
       defs.set(label[1], label[2]);
     } else if (ref) {
       const [, source, from, to] = ref.map(Number);
-      assert(source < id && from >= 1 && to >= from);
-      const rows = show.view(source).split("\n").slice(from-1,to);
+      const local = ref[1] === undefined;
+      assert(local ? to <= offset : source > 0 && source < id);
+      assert(from >= 1 && to >= from);
+      const rows = (local ? lines : show.view(source).split("\n")).slice(from-1,to);
       assert.equal(rows.length, to - from + 1);
       assert(!rows.some(s => /@(?:[A-H]):|\[tuh:/.test(s)));
       out.push(...rows);
+    } else if (range) {
+      out.push(range);
     } else {
       assert(!line.includes("[tuh:"));
       out.push(defs.size ? line.replace(/@[A-H]:/g, name => {
@@ -105,7 +110,21 @@ function expand(show, display) {
       }) : line);
     }
   }
-  return out.join("\n");
+  const expanded = [];
+  for (let i = 0; i < out.length; ++i) {
+    if (typeof out[i] === "string") {
+      expanded.push(out[i]);
+      continue;
+    }
+    const [, first, last, width, sep] = out[i];
+    assert(last - first >= 11 && last - first < 96);
+    const separator = sep === "tab" ? "\t" : sep === "space" ? " " : sep;
+    for (let n = Number(first); n <= Number(last); ++n) {
+      assert.equal(typeof out[++i], "string");
+      expanded.push(String(n).padStart(Number(width)) + separator + out[i]);
+    }
+  }
+  return expanded.join("\n");
 }
 
 const hybrid = make("hybrid");
@@ -135,6 +154,72 @@ dense(cmd, result(short + "\n" + "x".repeat(555) + "\n" + cheap));
 dense(cmd, result(short + "\n" + "y".repeat(555) + "\n" + cheap));
 assert(shown.includes("[tuh:same read 1 lines 1-1]"));
 assert(shown.endsWith(cheap));
+
+// Cross the former read cap, then reuse early material without touching
+// other scopes. A read after a reset must stand on its own.
+const aged = make("history");
+aged(cmd, result(long));
+for (let i = 0; i < 80; i++) aged(cmd, result("item " + i + "x".repeat(620)));
+aged(cmd, result(altered));
+assert.match(shown, /same read 1 lines 1-39/);
+assert.equal(expand(aged, shown), altered);
+aged.clear();
+aged(cmd, result(altered));
+assert(!shown.includes("same read"));
+assert.equal(expand(aged, shown), altered);
+
+// Mixed line endings, a blank row, an unchanged diagnostic and an in-body
+// repeat. The second read can only cite plain rows of the first.
+const windows = make("windows");
+const crlf = long.replaceAll("\n", "\r\n");
+const repeated = crlf + "\r\nWARNING check this\r\n" + crlf + "done\n";
+windows(cmd, result(repeated));
+assert.match(shown, /\[tuh:same here lines 1-80\]/);
+assert(shown.includes("WARNING check this\r\n"));
+assert.equal(expand(windows, shown), repeated);
+assert.equal(windows.recall(1), repeated);
+windows(cmd, result(repeated));
+assert(shown.includes("same read 1"));
+assert.equal(expand(windows, shown), repeated);
+for (const unsafe of ["\rprogress", "\r\r\n", "\u001b[31m"]) {
+  windows(cmd, result(crlf + unsafe));
+  assert.equal(shown, crlf + unsafe);
+}
+
+// Ranges must preserve padding across a digit boundary. A diagnostic,
+// gap, different separator or inconsistent padding breaks a run.
+for (const sep of ["\t", " ", ":", "-"]) {
+  const numbered = make("numbers" + sep);
+  const row = n => n === 1002 ? "WARNING changed" : "item " + n + "  β";
+  const field = Array.from({length:144}, (_, i) => row(950 + i));
+  const list = field.map((item,i) =>
+    String(950 + i).padStart(5) + sep + item).join("\r\n") + "\r\n";
+  numbered(cmd, result(list));
+  assert(shown.includes("[tuh:lines 950-1001 width 5 "));
+  assert(shown.includes(" 1002" + sep + "WARNING changed\r\n"));
+  assert.equal(expand(numbered, shown), list);
+  numbered(cmd, result(list));
+  assert(shown.includes("[tuh:same read 1 lines "));
+  assert.equal(expand(numbered, shown), list);
+  assert.equal(numbered.recall(2), list);
+}
+const uneven = make("uneven");
+const sparse = Array.from({length:120}, (_,i) =>
+  String(10 + i + Math.floor(i/10)) + ":value").join("\n");
+uneven(cmd, result(sparse));
+assert(!shown.includes("[tuh:lines"));
+assert.equal(expand(uneven, shown), sparse);
+const layered = make("layered");
+const many = Array.from({length:205}, (_,i) =>
+  (1000 + i) + ": " + phrase + i).join("\n") + "\n";
+const rich = many + plain + "\n" + warn + "\n" + plain;
+layered(cmd, result(rich));
+for (const label of ["literal", "lines 1000-1095 width 0 :", "same here lines"]) {
+  assert(shown.includes("[tuh:" + label));
+}
+assert.equal(expand(layered, shown), rich);
+layered(cmd, result(rich));
+assert.equal(expand(layered, shown), rich);
 
 // Vary content independently of the recorded workload.
 for (let n = 0; n < 48; n++) {

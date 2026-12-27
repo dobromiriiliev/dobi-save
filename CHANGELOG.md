@@ -1,11 +1,19 @@
 # Release history
 
+## [0.10.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.10.0)
+
+- Keep more eligible Code Mode reads in the session, up to 256 reads and 1,572,864 UTF-16 units of raw and rendered text together. Index only candidate rows from the current display.
+- Reuse repeated blocks within the current display. Reconstruct consecutive line numbers from explicit ranges and preserve Windows line endings.
+- Keep warnings visible, compare complete rows, and forbid references to aliases or other references. [Read the marker guide](docs/display.md#read-and-resolve-references).
+- Leave Python hooks, client settings, exclusions and direct Claude Code behavior unchanged.
+- Save 61,384 additional displayed tokens (6.24%) over v0.9.0 in a [622-command Codex replay](docs/benchmark.md). The combined reduction with a separate local filter was 21.87% with history retained and 11.55% with history cleared at each compaction.
+
 ## [0.9.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.9.0)
 
 - Combine classic output filters with cross-read matching and local phrase definitions in [Code Mode](docs/automatic.md). Keep the direct Codex and Claude Code paths unchanged.
 - Allow shorter, dense matches and retain up to 64 accepted reads within the existing session text limit. Keep earlier definitions and aliased rows out of future references.
 - Test exact recovery, warnings, exclusions, eviction and the boundary between nested and ordinary calls.
-- Measure 13,017 fewer displayed tokens than v0.8.0 in a [350-command Codex replay](docs/benchmark.md). Upgrade the desktop adapter and hooks separately and review both changed Codex commands.
+- Measure 13,017 fewer displayed tokens than v0.8.0 in a [350-command Codex replay](docs/benchmark-v0.9.0.md). Upgrade the desktop adapter and hooks separately and review both changed Codex commands.
 
 ## [0.8.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.8.0)
 

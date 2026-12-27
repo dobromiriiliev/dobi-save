@@ -1,58 +1,56 @@
-# How much output did v0.9.0 save?
+# How much output did v0.10.0 save?
 
-[Home](../README.md) · [Matching rules](display.md) · [Desktop and CLI setup](automatic.md) · [Measure a complete task](../README.md#measure-token-use-offline)
+[Home](../README.md) · [Display rules](display.md) · [Measure your own tasks](guide.md) · [Earlier v0.9.0 benchmark](benchmark-v0.9.0.md)
 
-Across 350 commands in six Codex Code Mode sessions, **v0.9.0 saved 13,017 more displayed tokens than v0.8.0**. That is a 3.41% drop in output size. Both versions ran with the same existing local filter and exclusions. The filter runs separately and is optional.
+In two Codex Code Mode sessions, **v0.10.0 saved 61,384 displayed tokens over v0.9.0 (6.24%)**. Both versions used the same separate local filter and skipped its results. This comparison isolates the change between releases.
+
+## What the totals include
+
+The replay covers **622 commands and 794 tool results**. One result can contain several commands or none. The totals include unchanged text, script status and all markers. We used a snapshot of ongoing work and tuned the changes on that same sample. The earlier 350-command study used different sessions and counted text after script status.
 
 | Configuration | Displayed tokens | Saved vs neither tool | Reduction |
 | --- | ---: | ---: | ---: |
-| Neither tool, estimated | 425,236 | 0 | 0.00% |
-| Existing filter only, recorded | 422,612 | 2,624 | 0.62% |
-| v0.6.0 with filter | 422,148 | 3,088 | 0.73% |
-| v0.8.0 desktop with filter | 382,217 | 43,019 | 10.12% |
-| **v0.9.0 desktop with filter** | **369,200** | **56,036** | **13.18%** |
+| Neither tool, estimated | 1,180,343 | — | — |
+| v0.6.0 with filter, recorded | 1,099,070 | 81,273 | 6.89% |
+| v0.9.0 desktop with filter, replay | 983,548 | 196,795 | 16.67% |
+| **v0.10.0 desktop with filter, replay** | **922,164** | **258,179** | **21.87%** |
 
-Relative to the recorded output with the filter alone, the harness saved 53,412 of 422,612 tokens (12.64%). The combined saving grew from 43,019 to 56,036 tokens, a 30.26% increase in tokens saved.
+Compared with the recorded setup, v0.10.0 saved an additional 176,906 tokens (16.10%). Compared with v0.9.0, 175 responses shrank by 61,999 tokens, 593 stayed the same and 26 grew by 615 tokens combined.
 
-## Why matching order matters
+## Which changes helped?
 
-An early substitution can hide a line that already appeared in a previous result. v0.9.0 keeps the classic repeated-block, range, path and excerpt filters. For eligible nested reads, it then checks for matching lines across displays before abbreviating phrases within the current result. A later result can cite only plain lines. [How references work](display.md#read-and-resolve-references)
+The old store often discarded results before the next related read. Increasing the maximum read count alone saved nothing in this sample. Increasing the text allowance alone saved 21,826 tokens. Increasing both saved 39,744. The later changes below build on that larger history, so the order affects attribution.
 
-| Change applied in sequence | Additional tokens saved | Tokens left |
+| Changes applied in sequence | Extra tokens saved | Tokens left |
 | --- | ---: | ---: |
-| Start with v0.8.0 desktop and the existing filter | — | 382,217 |
-| Keep classic filters and defer phrase replacement | 1,231 | 380,986 |
-| Shorten phrases after matching lines | 5,447 | 375,539 |
-| Refine phrase boundaries and match shorter, dense rows | 785 | 374,754 |
-| Keep up to 64 reads under the same text limit | 5,554 | 369,200 |
+| Start with v0.9.0 and the existing filter | — | 983,548 |
+| Retain more earlier reads and text | 39,744 | 943,804 |
+| Index relevant rows and accept intact CRLF endings | 7,431 | 936,373 |
+| Group consecutive line numbers | 7,049 | 929,324 |
+| Cite repeated plain rows in the current result | 5,789 | 923,535 |
+| Match shorter dense blocks and consider more starting positions | 1,371 | 922,164 |
 
-The order matters for interpreting each incremental result. Doubling the text limit in a separate trial produced no additional savings. The limit remains 393,216 UTF-16 code units per scope.
+The [display helper](display.md) can now keep up to 256 reads and 1,572,864 UTF-16 code units per session scope, counting original and rendered text together. That is four times the previous limits. Doubling both limits again saved only 2,119 more tokens in the history-only test. Use `tuh.clear()` to drop the current history or request `# token-use-harness:raw` before a sensitive read.
 
-## Where it helped and where it cost more
+## How much does the result depend on history?
 
-- Compared with v0.8.0, 96 responses shrank, 220 stayed the same and five grew by 114 tokens combined. The largest improvement on one response was 2,041 to 618 tokens (69.72%). The largest increase was 55 tokens.
-- Both releases cut one result from 1,958 to 363 tokens (81.46%) against the baseline. The best full session with v0.9.0 saved 17,891 of 94,374 tokens (18.96%).
-- v0.9.0 beat v0.8.0 in all six sessions. Five beat the estimated baseline. In the sixth, the existing filter added 110 tokens and v0.9.0 recovered 53, leaving 57 extra.
-- The early filters saved 607 tokens. The display helper saved 54,257 after counting references and definitions. Its 208 read headers cost 1,452, leaving 52,805 net. Together with 2,624 saved by the existing filter, these add up to 56,036.
+Each row below uses the same baseline. The first two runs replayed 414 display blocks. The last run accepted only 380 exact single displays, leaving the rest at their recorded sizes.
 
-## What happens when history is lost?
+| Replay | v0.9.0 + filter | v0.10.0 + filter | Extra saved vs v0.9.0 | v0.10.0 vs baseline |
+| --- | ---: | ---: | ---: | ---: |
+| Retain bounded session history | 983,548 | 922,164 | 61,384 (6.24%) | 21.87% |
+| Clear history at all ten compactions | 1,060,994 | 1,043,983 | 17,011 (1.60%) | 11.55% |
+| Retain history, accept only exact single displays | 1,003,102 | 950,613 | 52,489 (5.23%) | 19.46% |
 
-The main replay kept a bounded history for each session and assumed no extra recalls. Each alternative below changes one assumption. Both percentage columns use the same estimated 425,236-token baseline.
+**Best single display.** A block went from 4,816 tokens without either tool to 3,821 with v0.9.0 and 309 with v0.10.0. That is a 93.58% drop against the baseline and 91.91% against v0.9.0. All 17 references crossed a compaction. Clearing history left 4,823 tokens including the read header, seven more than the original. In the reset run, the largest absolute improvement over v0.9.0 came from two references within one display, which saved 1,733 tokens.
 
-| Replay | v0.8.0 with filter | v0.9.0 with filter | Extra saved by v0.9.0 |
-| --- | ---: | ---: | ---: |
-| Retain history | 382,217 (10.12%) | 369,200 (13.18%) | 13,017 |
-| Skip 35 displays that were already clipped | 393,691 (7.42%) | 385,028 (9.46%) | 8,663 |
-| Clear history at each recorded context compaction | 409,254 (3.76%) | 401,942 (5.48%) | 7,312 |
-
-A stored reference can outlive the model’s view of the earlier result. Recalls, app restarts, evictions and extra turns can reduce savings. Clear history after resets and check the cost of recalls on your own tasks.
+**Retrieval costs.** Of 1,022 references to earlier reads, 771 crossed a compaction. The model can lose sight of text that the helper still stores. The main run assumes no extra retrievals. Recalls, restarts and additional turns can reduce savings.
 
 ## Measurement and limitations
 
-1. The private sample contains 350 unique commands grouped into 321 responses. Some responses contain several commands. Each visible text block after the script status counted once using `o200k_base`. Only changes with a subsequent usage record received credit.
-2. The baseline estimates output without the harness or the existing filter. Eight of ten shortened filter results could be reconstructed from matching inputs under the same output limits. Two remained at their recorded sizes. Both versions skipped all 34 commands handled by the other filter.
-3. The bundled macOS Codex Code Mode host processed recorded results as inert data. Historical commands never ran. The display step covered 207 exact matches and 35 clipped displays reproduced byte for byte. The remaining 108 commands received no display savings.
-4. All changed representations expanded exactly. Validation recovered all 208 stored originals. Those deliberate test recalls were outside the measured workload. Lossy previews stayed off.
-5. The same sample informed development. Only aggregate results are public, so the exact private replay cannot be reproduced from this repository. These counts measure displayed text. They do not establish accuracy on new tasks, Claude Code savings, full model input, cache usage, latency or billing.
+1. The recorded setup used v0.6.0 with an independent local filter. We added back 81,273 tokens from 58 matched filter reads to estimate the volume without either tool. The filter selected 40,966 of 122,239 candidate source tokens. We could verify no separate v0.6.0 reduction. Client limits might have clipped larger results. Removing 6,977 tokens of credit from already clipped results reduces combined savings to 21.41%. The direct comparison between versions is independent of this estimate.
+2. The native macOS Code Mode host processed recorded text through a stub. No historical commands ran. The main replay used 398 exact displays and 16 clipped displays reproduced byte for byte. Ambiguous, failed and excluded results stayed at their logged sizes. The 414 display blocks alone went from 729,208 recorded tokens to 613,686 in v0.9.0 and 552,302 in v0.10.0.
+3. An independent decoder exactly reconstructed all 344 changed displays. Separate recall checks recovered the same 344 originals. Those test calls were outside the workload. All references, 155 local definitions and 2,404 read-header tokens counted toward the result. Lossy previews stayed off.
+4. We counted each visible text block once with `o200k_base`. These figures cover displayed text only. They do not measure total model input, cached reads, cost, latency or answer quality. No Claude Code session qualified in this sample. Only aggregate results are public. The repository has no private traces.
 
-For an independent check, run the [synthetic examples](../README.md#try-it-without-installing), then compare matched tasks with the same correctness checks and all retries, headers and recalls included. Keep private logs outside the repository.
+For an independent check, try the [synthetic examples](../README.md#try-it-without-installing) and compare matched tasks with the same correctness checks, including every retry and recall.

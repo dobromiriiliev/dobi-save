@@ -1,28 +1,31 @@
 # Token Use Harness
 
-**Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
+**Shorten repetitive command output in Codex and Claude Code.** Local hooks keep the failure, the retry count and one copy of the log. The optional Codex Code Mode adapter also reuses lines from previous reads. An offline evaluator helps you measure the difference on your own tasks.
 
-[Download v0.9.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.9.0/token-use-harness.pyz) · [Install](#install) · [Benchmark](#benchmark-on-350-codex-commands) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Download v0.10.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.10.0/token-use-harness.pyz) · [Install](#install) · [Benchmark](#benchmark-on-622-codex-commands) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 Python 3.10+ · Standard library hooks · No telemetry · Offline evaluator
 
-## Benchmark on 350 Codex commands
+## Benchmark on 622 Codex commands
 
-**v0.9.0 used 13,017 fewer displayed tokens than v0.8.0 (3.41%)** in an offline replay of six Codex Code Mode sessions. All six improved over v0.8.0. The largest improvement on a single result was **69.72%**, from 2,041 tokens to 618.
+**v0.10.0 used 61,384 fewer displayed tokens than v0.9.0 (6.24%)** in an offline replay of two Codex Code Mode sessions. Both sessions improved. With the same optional local filter in place, v0.10.0 saved **258,179 tokens (21.87%)** against the estimated baseline without either tool.
 
-| Setup | Displayed tokens | Saved vs baseline | Reduction |
+| Configuration | Displayed tokens | Saved vs baseline | Reduction |
 | --- | ---: | ---: | ---: |
-| Neither tool, estimated | 425,236 | — | — |
-| Existing local filter alone | 422,612 | 2,624 | 0.62% |
-| v0.6.0 + filter | 422,148 | 3,088 | 0.73% |
-| v0.8.0 desktop + filter | 382,217 | 43,019 | 10.12% |
-| **v0.9.0 desktop + filter** | **369,200** | **56,036** | **13.18%** |
+| Neither tool, estimated | 1,180,343 | — | — |
+| v0.6.0 + filter, recorded | 1,099,070 | 81,273 | 6.89% |
+| v0.9.0 desktop + filter, replay | 983,548 | 196,795 | 16.67% |
+| **v0.10.0 desktop + filter, replay** | **922,164** | **258,179** | **21.87%** |
 
-The harness saved **53,412 tokens (12.64%)** on top of the existing filter. Code Mode now matches complete lines against earlier reads before shortening repeated phrases in the remaining text. It keeps up to 64 reads within the same text limit.
+**What changed?** Keeping more earlier reads available accounted for 39,744 of the extra tokens saved. The adapter can also reuse repeated blocks within one result, group consecutive line numbers and preserve Windows line endings. It recovered all 344 changed displays exactly. The Python hooks are unchanged from v0.9.0.
 
-The main replay kept the display history across context compactions. Clearing history at each compaction reduced the combined saving to **5.48%**. We used the same sample during development and measured displayed Codex output only. It cannot predict bills, total model usage or Claude Code savings. [Method, overhead and sensitivity checks](docs/benchmark.md) · [Matching rules](docs/display.md#read-and-resolve-references)
+**How much does history matter?** One display fell from 4,816 tokens to **309 (93.58% smaller)**. All 17 references in that example reached across a context compaction. Clearing history at every compaction reduced overall savings to **11.55%**, still 17,011 tokens better than v0.9.0 under the same conditions.
+
+The sample guided development. It measures displayed Codex text once, with no extra retrievals. Actual billing, total model input and Claude Code savings require separate measurements.
+
+[Benchmark method and trade-offs](docs/benchmark.md) · [Earlier 350-command replay](docs/benchmark-v0.9.0.md) · [How references work](docs/display.md#read-and-resolve-references)
 
 ## Use the normal Codex desktop app
 
@@ -36,17 +39,17 @@ python3 token-use-harness.pyz desktop install --at-login
 
 This experimental option sets `CODEX_CLI_PATH` for your macOS GUI login and installs a removable login item. Other apps can see the setting. It requires Node 20+, a compatible bundled Codex CLI and host, and a trusted local machine. Read [compatibility, local transport and removal](docs/automatic.md) before enabling it. For a single CLI session on macOS or Linux, run `python3 token-use-harness.pyz codex`.
 
-The desktop adapter and hooks update separately. To use both, run the desktop command and the [hook installer](#install) from the same release. Review both updated Codex commands in `/hooks`. Both Codex and Claude Code can [reuse earlier tool results](docs/install.md#automatic-session-reuse) through hooks alone. Savings depend on repetition and client support.
+The desktop adapter and hooks update separately. To use both, run the desktop command and the [hook installer](#install) from the same release. Review any new or changed Codex commands in `/hooks`. Both Codex and Claude Code can [reuse earlier tool results](docs/install.md#automatic-session-reuse) through hooks alone. Savings depend on repetition and client support.
 
 ## Install
 
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.9.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.10.0 token-use-harness install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.9.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.10.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 token-use-harness.pyz install
@@ -54,14 +57,14 @@ python3 token-use-harness.pyz install
 
 The same command upgrades both clients. Open a fresh session and complete any client review. The installer never grants trust. No extra JavaScript, database or API key is needed for automatic reuse.
 
-**Codex Code Mode** · On POSIX with `SHELL` set to Bash or zsh, the default install also adds a pre-hook. For [selected nested reads](docs/install.md#codex-code-mode) it requests `allow` for a rewritten command that filters stdout before JavaScript receives it. Review both changed Codex hooks. Use `--no-code-mode` to leave nested calls untouched. For exact text, add `# token-use-harness:raw` to the original read.
+**Codex Code Mode** · On POSIX with `SHELL` set to Bash or zsh, the default install also adds a pre-hook. For [selected nested reads](docs/install.md#codex-code-mode) it requests `allow` for a rewritten command that filters stdout before JavaScript receives it. Review any new or changed Codex hooks. Use `--no-code-mode` to leave nested calls untouched. For exact text, add `# token-use-harness:raw` to the original read.
 
 | Client | Activation | What changes |
 | --- | --- | --- |
 | **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, a Code Mode `PreToolUse` hook on supported shells and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.9.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.10.0/SHA256SUMS)
 
 ### Already using a context tool?
 
