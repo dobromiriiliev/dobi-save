@@ -48,6 +48,12 @@ const rawSlice = write(newest);
 assert.match(rawSlice, /^edits~\[src2:1@\d+-\d+\]\?$/);
 assert(compact.length + rawSlice.length < (revised.length + newest.length) / 2);
 
+// Two independently shifted spans, separated by a new literal edit.
+const mix = run();
+mix("old " + first + " tail\nother " + second + " end" + pad);
+const split = mix("prefix-" + first + "-edited-" + second + "-suffix");
+assert.match(split, /^prefix-\[r1:1@\d+-\d+\]-edited-\[r1:2@\d+-\d+\]-suffix$/);
+
 // Different shifts, repeated seeds, and row positions.
 for (let shift = 1; shift <= 32; shift++) {
   const output = run();

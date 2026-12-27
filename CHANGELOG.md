@@ -1,10 +1,16 @@
 # Release history
 
+## [0.15.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.15.0)
+
+- Combine several exact matches within a changed line, reuse shorter dense rows and recognize more repeated fields in [Codex displays](docs/display.md). Custom decoders must process every slice in each row.
+- Fold consecutive [web and PDF line labels](docs/automatic.md#numbered-web-and-pdf-results) in full Code Mode displays. Keep source headers, word limits and every line of content. Add `tuh.restoreWeb` for expansion. The Python hooks, Claude Code behavior and session storage limits are unchanged.
+- Save 56,127 displayed tokens (1.64%) over v0.14.0 in a [2,116-command development replay](docs/benchmark.md). Shell results accounted for 8,498 of those tokens. Separate web results supplied the remaining 47,629.
+
 ## [0.14.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.14.0)
 
 - Match shifted spans, share repeating log fields and compare numbered listings with their original rows in [Codex Code Mode](docs/display.md).
 - Recover selected evidence using [session search](docs/memory.md). Add offline [Python retrieval](docs/retrieve.md), [paragraph selection](docs/focus.md) and [budget evaluation](docs/budget.md). The Python hooks and raw mode are unchanged.
-- Save 6,871 additional displayed tokens (0.48%) over v0.13.0 in the [1,339-command replay](docs/benchmark.md). See the [research notes](docs/research.md) for the scope of each technique.
+- Save 6,871 additional displayed tokens (0.48%) over v0.13.0 in the [1,339-command replay](docs/benchmark-v0.14.0.md). See the [research notes](docs/research.md) for the scope of each technique.
 
 ## [0.13.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.13.0)
 
@@ -12,7 +18,7 @@
 
 - Reuse rows and slices from earlier original display inputs with `tuh.source` and `tuh.sourceSlice`. This avoids chains of references without increasing the retained history limit.
 - Compare more candidate matches, shorten the local labels and retry narrow phrase searches earlier. Custom decoders should review [original and displayed offsets](docs/display.md#original-and-displayed-offsets). The Python hooks and command exclusions are unchanged.
-- Save 31,541 additional displayed tokens (2.16%) over v0.12.0 in the [1,339-command Codex replay](docs/benchmark.md). The additional search took about 5.5 ms per display in a local timing test.
+- Save 31,541 additional displayed tokens (2.16%) over v0.12.0 in the [1,339-command Codex replay](docs/benchmark-v0.13.0.md). The additional search took about 5.5 ms per display in a local timing test.
 
 ## [0.12.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.12.0)
 

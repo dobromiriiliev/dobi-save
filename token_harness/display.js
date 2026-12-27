@@ -28,10 +28,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const rows = body.split("\n");
     const keep = rows.map(protectedRow);
     const windows = [];
-    const width = narrow ? 144 : 768;
-    // Include stable fields following a variable path or pipe-delimited ID.
+    const width = narrow ? 96 : 512;
+    // Include path fields and word starts inside dotted or delimited names.
     // Bound extra starts separately so deep paths can't monopolize discovery.
-    let fields = 768;
+    let fields = 2048;
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
       if (keep[i]) continue;
@@ -40,7 +40,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         windows.push(line.slice(index, index + width));
       }
       if (fields) {
-        for (const {index} of line.matchAll(/(?<=[|/\\])(?=\S)/g)) {
+        for (const {index} of line.matchAll(/(?:(?<=[|/\\])(?=\S)|(?<=[._>+\]\-])(?=\p{L}))/gu)) {
           if (line.length - index < 9 || windows.length === 8192) break;
           windows.push(line.slice(index, index + width));
           if (--fields === 0) break;
@@ -81,7 +81,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const overhead = cost + headerCost;
       const net = perCopy * count - overhead;
       const units = (key.length - 2) * count - label("@A", key).length;
-      if (net > 0 && units >= 18) {
+      if (net > 0 && units >= 10) {
         choices.push({key, perCopy, overhead, gain: narrow ? units : 4 * net + units});
       }
     }
@@ -102,7 +102,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         edits.push([i, chunks.join(name)]);
       }
       if (copies < 2 || perCopy * copies <= overhead ||
-          (key.length - name.length) * copies - definition.length < 18) continue;
+          (key.length - name.length) * copies - definition.length < 10) continue;
       defs.set(name, key);
       header += definition;
       for (const [i,line] of edits) rows[i] = line;
@@ -114,7 +114,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (out.replace(/@[A-H]/g, name => defs.get(name)) !== body) return body;
     const result = header + out;
     // Long candidates can crowd out a shorter, more frequent phrase.
-    if (!narrow && defs.size >= 2 && [...defs.values()].some(key => key.length >= 144)) {
+    if (!narrow) {
       return prefer(result, factor(body, raw, true));
     }
     return result;
@@ -286,8 +286,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     }
     // Separate limits keep noisy or repetitive interiors from starving
     // the prefix/suffix and whole-row paths. Prefer recent history.
-    let scan = 196608, slots = 8192;
-    const edges = {left:480000}, shifted = {left:240000};
+    const maxSeeds = 16384;
+    let scan = 393216, slots = maxSeeds;
+    const edges = {left:720000}, shifted = {left:480000};
     function save(id, row, j, expanded, source) {
       if (!wanted.size || row.length < 32 || expanded?.has(j)) return;
       const index = slots && row.length <= scan;
@@ -300,13 +301,13 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       scan -= row.length;
       anchors(row, (hash, b) => {
         const list = interior.get(hash);
-        if (list && list.length < 4 && list[list.length-1]?.hit !== hit) {
+        if (list && list.length < 8 && list[list.length-1]?.hit !== hit) {
           list.push({hit, b});
           return --slots > 0;
         }
       });
     }
-    function shorten(line) {
+    function shorten(line, depth = 0) {
       if (!wanted.size || !eligible(line)) return line;
       let best = null;
       function consider({id, row, j, source}, a, b, budget, n = 0) {
@@ -328,8 +329,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
           consider(hit, a, b, edges);
         }
       }
-      if (!best && slots < 8192 && shifted.left > 0) {
-        let tries = 24;
+      if ((!best || best.n + 32 < line.length) && slots < maxSeeds && shifted.left > 0) {
+        let tries = 48;
         anchors(line, (hash, a) => {
           if (best && a >= best.a && a+16 <= best.a+best.n) return;
           for (const {hit,b} of interior.get(hash) || []) {
@@ -339,7 +340,17 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         });
       }
       if (!best) return line;
-      return line.slice(0,best.a) + best.label + line.slice(best.a + best.n);
+      // Search the two disjoint remainders independently. Three levels
+      // permit at most seven literal spans per row, all against original
+      // history and sharing the same comparison limits. Never index labels.
+      const left = line.slice(0, best.a), right = line.slice(best.a + best.n);
+      if (depth === 2) return left + best.label + right;
+      const cut = part => {
+        if (part.length < 56) return part;
+        const next = shorten(part, depth + 1);
+        return pieces(next) + 6 < pieces(part) ? next : part;
+      };
+      return cut(left) + best.label + cut(right);
     }
     return {save, shorten};
   }
@@ -396,10 +407,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
             size += lines[i+n].length + 1;
             n++;
           }
-          if (size < 26 || (best && n < best.n)) continue;
+          if (size < 20 || (best && n < best.n)) continue;
           // For equal spans, prefer visible text to an original-only range.
           if (best && n === best.n && (source || !best.source)) continue;
-          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 11) continue;
+          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 9) continue;
           best = { id, j, n, literal, source };
         }
       }
@@ -417,7 +428,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
     }
     if (!reads) return out.join("\n");
-    return [out.join("\n"), out.map(clips.shorten).join("\n")];
+    return [out.join("\n"), out.map(line => clips.shorten(line)).join("\n")];
   }
 
   function preview(lines, id) {

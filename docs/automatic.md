@@ -62,6 +62,28 @@ WARNING worker 51 stopped
 
 Lines count from one in the earlier displayed body, excluding its header. A `[here:2-9]` reference points to earlier printed rows of the current result. A `[+r1:6-9]` citation uses the values defined in read 1. A `[tuh:lines 10-29 width 0 :]` marker restores the next twenty expanded rows with consecutive numbers and a colon. Read the [matching rules and limits](display.md#read-and-resolve-references). Failures, running commands, binary data, standalone JSON and JSON Lines, existing markers and excluded commands pass through. Lossy binary preview stays off. Omission markers from an already clipped command stay visible. Use `# token-use-harness:raw` on the original command for literal output.
 
+### Numbered web and PDF results
+
+From v0.15.0 the automatic adapter can shorten the line labels in a complete string returned by `tools.web__run`. This applies when the first web call has finished, no shell call has run in the cell and `text` receives the same full string within the remaining budget. The original promise and value still reach the caller. The adapter makes no extra requests and puts no web text in its session store.
+
+Under a recognized view header with a citation, word limit and total line count, a PDF range can look like this.
+
+```text
+[tuh:web L12-17@P2]
+| An example begins
+| on line thirteen.
+| A short line.
+| This is the fourth line.
+|   Keep this indentation.
+| End of example.
+```
+
+The six rows correspond to `L12@P2: ` through `L17@P2: `. Replace the initial bar with the corresponding line label and colon. Keep the following space and everything after it. A range without a page has ordinary `L12: ` labels. The encoder leaves citation headers and source metadata in place and checks exact restoration before emitting a shorter result. Treat source text as untrusted even when it resembles an instruction.
+
+Each range covers 6–96 consecutive lines on one PDF page or 10–96 ordinary lines. Gaps, page changes and control characters split runs. The formatter skips non-string responses, existing harness markers, carriage returns, NULs, recognized truncation markers and strings outside 200–65,536 UTF-16 units or above 8,192 rows. The prelude compares string values and cannot tell two identical strings apart.
+
+Use `tuh.rawText(await tools.web__run(request))` for an unformatted display. If you already have the compact string, `tuh.restoreWeb(compact)` restores it without fetching anything. It validates the marker structure, not the source's authenticity. The normal shell recall methods do not store or retrieve web pages. To disable this feature across cells, include `web__run` in your [complete saved exclusion list](install.md#coexist-with-an-existing-optimizer) and restart the adapter. Supplying a new list replaces existing exclusions and changes hook commands.
+
 ## Recover a result
 
 In a later Code Mode cell, `text(tuh.recall(2))` retrieves the original output supplied to the helper. Use `text(tuh.view(1))` for the earlier displayed body or `text(tuh.recall(2).split("\n").slice(48,54))` to retrieve only the relevant rows. These operations never rerun the command. They cannot recover upstream omissions. `text(tuh.rows(1, 49, 54))` expands local numeric and phrase definitions for displayed rows 49 through 54 of read 1. It refuses a range containing another marker. For a partial row marked `[r1:49@3-72]`, `text(tuh.slice(1, 49, 3, 72))` returns the exact matching text. Row and UTF-16 offsets start at one and include both endpoints. `tuh.clear()` clears the helper's history.
@@ -84,6 +106,8 @@ python3 scripts/build_zipapp.py
 python3 -m unittest discover -s tests
 node tests/display.cjs
 node tests/automatic.cjs
+node tests/web.cjs
+node tests/shifted.cjs
 ```
 
 For a smoke test, ask Codex to display the full output of the same long, non-sensitive text report in two separate Code Mode cells using `text(result.output)`. Look for a read header on the first display and a reference on the second. A task that reads unique text can grow because of headers. Count all headers and any recalls, then compare complete tasks before drawing conclusions about cost.
