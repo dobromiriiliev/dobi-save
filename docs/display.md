@@ -44,8 +44,14 @@ Lines 6–23 refer to the previously displayed body of read 4, counting from one
 
 - `text(show.view(4))` displays the cited body. `text(show.recall(8))` retrieves the current original output even if it contains references to an evicted read. Limit recalls to the rows needed. A full recall can outweigh a saving.
 - `show.clear()` drops the namespace. Use it after context resets and at the end of a task. Start a fresh scope for unrelated work.
-- Storage contains the original output and abbreviated bodies. The helper stores no command text separately, opens no files and sends no network requests. The supplied storage controls persistence. Keep it session-local. Each scope retains at most 32 accepted reads and 393,216 UTF-16 code units of result text. Evicted reads raise an explicit error. Never assume earlier messages remain in model context.
-- The function passes through failed or unfinished results, raw requests, configured exclusions, existing markers, detected structured text, terminal controls, very short reads and results above 65,536 UTF-16 units or 8,192 lines. Only complete matching rows can form a reference. The row run must span at least 128 units including row separators. The candidate body must save more than 96 units. The read header adds a cost even if no row repeats. Measure this on the whole session.
+- Storage contains the original output and abbreviated bodies. The helper stores no command text separately, opens no files and sends no network requests. The supplied storage controls persistence. Keep it session-local. Each scope retains at most 64 accepted reads and 393,216 UTF-16 code units of result text. Evicted reads raise an explicit error. Never assume earlier messages remain in model context.
+- The function passes through failed or unfinished results, raw requests, configured exclusions, existing markers, detected structured text, terminal controls, very short reads and results above 65,536 UTF-16 units or 8,192 lines. Only complete matching rows can form a reference. The row run must span at least 72 units including row separators. Runs below 128 units need at least 16 word, number or punctuation groups to justify a reference. This estimate can differ from actual tokens. The candidate body must save more than 64 units. The read header adds a cost even if no row repeats. Measure this on the whole session.
+
+## Local phrase definitions
+
+After matching complete rows, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal @A: = packages/core/src/worker/]` defines `@A:` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. The helper never cites a definition or an aliased row from an earlier read. It leaves common diagnostic rows, references and truncation markers alone.
+
+The helper compares at most 8,192 windows of 144 units, tries at most 48 phrases and accepts up to eight definitions. Each phrase needs at least three occurrences and must pass size, density and exact reconstruction checks. Existing alias syntax disables substitution. The automatic mode keeps lossy binary previews off.
 
 ## Optional binary preview
 

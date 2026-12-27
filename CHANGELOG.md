@@ -1,5 +1,12 @@
 # Release history
 
+## [0.9.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.9.0)
+
+- Combine classic output filters with cross-read matching and local phrase definitions in [Code Mode](docs/automatic.md). Keep the direct Codex and Claude Code paths unchanged.
+- Allow shorter, dense matches and retain up to 64 accepted reads within the existing session text limit. Keep earlier definitions and aliased rows out of future references.
+- Test exact recovery, warnings, exclusions, eviction and the boundary between nested and ordinary calls.
+- Measure 13,017 fewer displayed tokens than v0.8.0 in a [350-command Codex replay](docs/benchmark.md). Upgrade the desktop adapter and hooks separately and review both changed Codex commands.
+
 ## [0.8.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.8.0)
 
 - Enable [automatic Code Mode displays](docs/automatic.md) in compatible macOS desktop builds. Use `desktop install --at-login` once, then launch normally. The opt-in installer manages a login-wide CLI override and a removable login item. Use `desktop status` or `desktop uninstall` to check or reverse it.

@@ -354,11 +354,12 @@ def filter_stdout(source, dest, rollout=None):
             try:
                 text = data.decode("utf-8")
                 logic = runpy.run_path(str(Path(__file__).with_name("hook.py")))
-                compacted = (
-                    logic["session_compact"](text, "codex", rollout=rollout)
-                    if rollout
-                    else logic["compact"](text)
-                )
+                if rollout:
+                    compacted = logic["session_compact"](text, "codex", rollout=rollout)
+                else:
+                    # Let the final display match full rows before aliasing phrases.
+                    display = os.environ.get("TOKEN_USE_HARNESS_DISPLAY") == "1"
+                    compacted = logic["compact"](text, defer_literals=display)
                 data = compacted.encode("utf-8")
             except Exception:
                 pass  # Missing filter, non-UTF-8 or an unknown shape: retain the bytes.

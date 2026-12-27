@@ -291,7 +291,7 @@ def pack_literals(value):
     return "".join(labels) + body
 
 
-def compact(value):
+def compact(value, *, defer_literals=False):
     if not isinstance(value, str) or len(value) < 1024:
         return value
     if (
@@ -325,7 +325,12 @@ def compact(value):
             if n < size and before - n >= 128 and n * 20 <= before * 19:
                 best, size = candidate, n
         # Keep the original threshold for plain single-row runs.
-        if best is value and before <= 131072 and len(set(rows)) > 1:
+        if (
+            best is value
+            and not (defer_literals and before <= 65536 and len(rows) <= 8192)
+            and before <= 131072
+            and len(set(rows)) > 1
+        ):
             candidate = pack_literals(value)
             n = len(candidate.encode())
             if before - n >= 128 and n * 20 <= before * 19:
@@ -643,13 +648,13 @@ def handle(client, event, skip_commands=(), *, reuse=True):
     ):
         return None
 
+    nested = client == "codex" and str(event.get("tool_use_id", "")).startswith("exec-")
+
     def output(value):
-        if reuse and (
-            client != "codex"
-            or not str(event.get("tool_use_id", "")).startswith("exec-")
-        ):
+        if reuse and not nested:
             return session_compact(value, client, event)
-        return compact(value)
+        display = nested and os.environ.get("TOKEN_USE_HARNESS_DISPLAY") == "1"
+        return compact(value, defer_literals=display)
 
     response = event.get("tool_response")
     if isinstance(response, dict):

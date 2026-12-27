@@ -42,6 +42,45 @@ class CodeMode(unittest.TestCase):
         self.assertEqual(item["hookEventName"], "PreToolUse")
         return item["updatedInput"]["command"]
 
+    def test_display_defers_phrases_but_preserves_classic_filters(self):
+        body = "".join(
+            f"job.{i} build step: verify pending queue batch record for task id={i} done\n"
+            for i in range(60)
+        )
+        packed = hook.compact(body)
+        self.assertTrue(packed.startswith("[tuh:literal "))
+        for display, expected in (("0", packed), ("1", body)):
+            env = dict(os.environ, TOKEN_USE_HARNESS_DISPLAY=display)
+
+            def filtered(data):
+                return subprocess.check_output(
+                    [sys.executable, "-ISB", str(SCRIPT), "filter"], input=data, env=env
+                )
+
+            self.assertEqual(filtered(body.encode()), expected.encode())
+            self.assertEqual(filtered(LOG), PACKED)
+            self.assertEqual(filtered(packed.encode()), packed.encode())
+
+    def test_display_flag_scoped_to_nested_codex(self):
+        body = "".join(
+            f"job.{i} build step: verify pending queue batch record for task id={i} done\n"
+            for i in range(60)
+        )
+        item = event("cat data") | dict(
+            hook_event_name="PostToolUse", tool_response=body
+        )
+        with patch.dict(os.environ, TOKEN_USE_HARNESS_DISPLAY="1"):
+            self.assertIsNone(hook.handle("codex", item))
+            self.assertIn(
+                "[tuh:literal",
+                hook.handle("codex", item | dict(tool_use_id="direct"))["stopReason"],
+            )
+            claude = item | dict(tool_response=dict(stdout=body, stderr=""))
+            after = hook.handle("claude", claude)["hookSpecificOutput"][
+                "updatedToolOutput"
+            ]
+            self.assertTrue(after["stdout"].startswith("[tuh:literal"))
+
     def test_only_nested_shell_lookups(self):
         base = event("cat fixture.log")
         for e in (

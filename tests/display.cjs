@@ -66,13 +66,89 @@ preview.clear();
 assert.throws(() => preview.recall(1), RangeError);
 
 const evict = make("eviction");
-for (let i = 0; i < 33; i++) evict(cmd, result(long + i));
+for (let i = 0; i < 64; i++) evict(cmd, result(long + i));
+assert.equal(evict.recall(1), long + 0);
+evict(cmd, result(long + 64));
 assert.throws(() => evict.recall(1), RangeError);
-assert.equal(evict.recall(33), long + 32);
+assert.equal(evict.recall(65), long + 64);
 for (let i = 0; i < 8; i++) evict(cmd, result(String(i).repeat(65000)));
-assert.throws(() => evict.recall(33), RangeError);
+assert.throws(() => evict.recall(65), RangeError);
 const reads = data.get("tuh/display/v1/eviction").reads;
 assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <= 384 * 1024);
+
+// Validate expansion using only markers and the actual visible bodies.
+// Definitions are local. A reference cannot refer to another reference,
+// a literal definition, or a row containing an alias.
+function expand(show, display) {
+  const [header, ...lines] = display.split("\n");
+  const id = Number(/^\[tuh:read (\d+)\]$/.exec(header)[1]);
+  const defs = new Map(), out = [];
+  for (const line of lines) {
+    const label = /^\[tuh:literal (@[A-H]:) = (.+)\]$/.exec(line);
+    const ref = /^\[tuh:same read (\d+) lines (\d+)-(\d+)\]$/.exec(line);
+    if (label) {
+      assert.equal(out.length, 0);
+      assert(!defs.has(label[1]));
+      defs.set(label[1], label[2]);
+    } else if (ref) {
+      const [, source, from, to] = ref.map(Number);
+      assert(source < id && from >= 1 && to >= from);
+      const rows = show.view(source).split("\n").slice(from-1,to);
+      assert.equal(rows.length, to - from + 1);
+      assert(!rows.some(s => /@(?:[A-H]):|\[tuh:/.test(s)));
+      out.push(...rows);
+    } else {
+      assert(!line.includes("[tuh:"));
+      out.push(defs.size ? line.replace(/@[A-H]:/g, name => {
+        assert(defs.has(name));
+        return defs.get(name);
+      }) : line);
+    }
+  }
+  return out.join("\n");
+}
+
+const hybrid = make("hybrid");
+const phrase = "packages/runners/src/queue/jobs/archive/reports/v1/tasks/worker/queue/";
+const rows = Array.from({length:50}, (_, i) => phrase + i + " ready").join("\n");
+const warn = "ERROR " + phrase + "42 offline";
+const plain = Array.from({length:60}, (_, i) => "unique row " + i + " β").join("\n");
+const combined = plain + "\n" + rows + "\n" + warn + "\n";
+hybrid(cmd, result(plain));
+hybrid(cmd, result(combined));
+assert.match(shown, /\[tuh:literal @A: = /);
+assert.match(shown, /\[tuh:same read 1 lines /);
+assert(shown.endsWith(warn + "\n"));
+assert.equal(expand(hybrid, shown), combined);
+assert.equal(hybrid.recall(2), combined);
+hybrid(cmd, result(combined));
+assert.equal(expand(hybrid, shown), combined);
+assert(!shown.includes("same read 2 "));
+const collision = make("collision");
+collision(cmd, result(rows + "\n@A: already in use"));
+assert(!shown.includes("[tuh:literal"));
+assert(shown.endsWith("@A: already in use"));
+const dense = make("dense");
+const short = "ok/part/17|local/row/23|".repeat(4) + "ok/part";
+const cheap = "q".repeat(100);
+dense(cmd, result(short + "\n" + "x".repeat(555) + "\n" + cheap));
+dense(cmd, result(short + "\n" + "y".repeat(555) + "\n" + cheap));
+assert(shown.includes("[tuh:same read 1 lines 1-1]"));
+assert(shown.endsWith(cheap));
+
+// Vary content independently of the recorded workload.
+for (let n = 0; n < 48; n++) {
+  const mixed = make("generated" + n);
+  const repeat = "a/" + ("β🍁config_" + n + "/row:").repeat(5);
+  const field = Array.from({length:45}, (_,i) =>
+    (i % 7 === 0 ? "WARNING " : "") + repeat + i + " :: " + (n+i)).join("\n");
+  mixed(cmd, result(plain));
+  const read = field + "\n" + plain + "\n" + (n % 2 ? field : "") + "\n";
+  mixed(cmd, result(read));
+  assert.equal(expand(mixed, shown), read);
+  assert.equal(mixed.recall(2), read);
+}
+
 const failed = createDisplay({...io, store: () => { throw Error("full"); }}, "full");
 failed(cmd, result(long));
 assert.equal(shown, long);

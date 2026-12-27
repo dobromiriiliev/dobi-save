@@ -41,7 +41,7 @@ The CLI client connects to a private local app-server. Some local-only CLI optio
 
 ## Working with hooks
 
-Both methods read saved exclusions from the Codex profile. An explicit `--no-session-reuse` or `--no-code-mode` disables display reuse on the next start. Restart after changing preferences. If you use the optional [hooks](install.md), update them separately and review any new commands. The v0.8.0 pre-hook retains single-result filters and delegates cross-read matching to the display helper when active. Older hooks may match first. The helper skips output already containing `[tuh:`. Claude Code continues using its normal hook.
+Both methods read saved exclusions from the Codex profile. An explicit `--no-session-reuse` or `--no-code-mode` disables display reuse on the next start. Restart after changing preferences. If you use the optional [hooks](install.md), update them separately and review any new commands. In v0.9.0 the active adapter retains the classic filters for repeated blocks, number ranges, paths and excerpts. It defers phrase substitution for small nested results until the display can compare complete rows. This applies within 65,536 UTF-8 bytes and 8,192 rows. When JavaScript parses a result or displays only a slice, the helper leaves that display alone. Ordinary hooks keep their existing phrase filter. Older hooks may match first. The helper skips output already containing `[tuh:`. Claude Code continues using its normal hook.
 
 ## What changes
 
@@ -64,7 +64,7 @@ Lines count from one in the earlier displayed body, excluding its header. Read t
 
 In a later Code Mode cell, `text(tuh.recall(2))` retrieves the original output supplied to the helper. Use `text(tuh.view(1))` for the earlier displayed body or `text(tuh.recall(2).split("\n").slice(48,54))` to retrieve only the relevant rows. These operations never rerun the command. They cannot recover upstream omissions. `tuh.clear()` clears the helper's history.
 
-The native session store holds up to 32 accepted reads and 393,216 UTF-16 units of result text, including abbreviated bodies. It may survive model context compaction. The model can lose sight of earlier rows even while recall remains available. A new host or session starts empty. Eviction and clearing make old results unavailable. Avoid storing sensitive output. Use the raw bypass before execution or start ordinary Codex for that work.
+The native session store holds up to 64 accepted reads and 393,216 UTF-16 units of result text, including abbreviated bodies. It may survive model context compaction. The model can lose sight of earlier rows even while recall remains available. A new host or session starts empty. Eviction and clearing make old results unavailable. Avoid storing sensitive output. Use the raw bypass before execution or start ordinary Codex for that work.
 
 ## Local transport
 
