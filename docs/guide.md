@@ -1,6 +1,6 @@
 # Reducing token use without losing the answer
 
-[Quick start](../README.md) · [Recording runs](format.md)
+[Quick start](../README.md) · [Automatic mode](install.md) · [Recording runs](format.md)
 
 Start with a task you can grade. If a shorter diagnostic answer omits the action that fixed the incident, the user must ask again. Count both exchanges. A useful optimization makes the entire task cheaper to complete at the required quality.
 

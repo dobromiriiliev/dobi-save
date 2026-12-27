@@ -1,4 +1,4 @@
-"""Command line interface for the offline harness."""
+"""Optimize shell context in Codex and Claude Code or compare recorded runs offline."""
 
 import argparse
 import json
@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import compare, excerpt, probe, read_runs
 from .compare import ARMS, METRICS
+from .installer import ACTIONS, add_commands, manage
 
 
 def report(data):
@@ -27,8 +28,9 @@ def report(data):
 
 
 def main(argv=None):
-    cli = argparse.ArgumentParser(prog="python -m token_harness", description=__doc__)
+    cli = argparse.ArgumentParser(prog="token-use-harness", description=__doc__)
     commands = cli.add_subparsers(dest="cmd", required=True)
+    add_commands(commands)
     check = commands.add_parser(
         "compare", help="compare matched runs from a JSONL file"
     )
@@ -63,6 +65,8 @@ def main(argv=None):
             )
     args = cli.parse_args(argv)
     try:
+        if args.cmd in ACTIONS:
+            return manage(args)
         if args.cmd == "compare":
             with args.file.open(encoding="utf-8") as stream:
                 result = compare(

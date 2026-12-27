@@ -1,15 +1,47 @@
 # Token Use Harness
 
-A small Python harness for answering one question. **Did a change reduce token use on the same tasks while preserving the required answers?**
+Automatically shorten repetitive shell results in **Codex** and **Claude Code**. A local hook folds repeated lines, long directory prefixes and test progress while keeping distinct messages in order. Brief instructions encourage focused searches and reuse of verified results.
 
-Give it matched runs from two strategies. It counts every recorded request, checks the results of your grader, and shows which tasks got more expensive. You can also test whether a proposed excerpt still contains the evidence you need before making a model call.
+Python 3.10+ · No runtime dependencies · No API keys or telemetry · [MIT](LICENSE)
 
-- Python 3.10 or later. No runtime dependencies, accounts, or keys.
-- The included CLI and examples work offline. Only your own strategy functions can add model calls.
+## Install in both clients
+
+With [uv](https://docs.astral.sh/uv/) and Git, run this once.
+
+```sh
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.2.0 token-use-harness install
+```
+
+**Already have Python?** [Download the single-file installer](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.2.0/token-use-harness.pyz) and run `python3 token-use-harness.pyz install` from its folder. On Windows with the Python launcher, use `py -3` in place of `python3`.
+
+The default updates both user profiles for all projects. Append `codex` or `claude` for just one. Append `--dry-run` to preview files, or `--hooks-only` to skip the short instruction block.
+
+1. **Codex** — Start a new session, open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks) and review the new Bash hook. Trust it to activate it.
+2. **Claude Code** — Start a new session and check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash entry under `PostToolUse`. Accept any client review prompt if you agree.
+
+After that, supported shell commands use the hook automatically. Replace `install` with `status` for a local self-test or `uninstall` to remove the integration. [Installation guide, examples and troubleshooting](docs/install.md) · [Release and checksum](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.2.0)
+
+## What changes
+
+Suppose a log repeats the same waiting message 300 times, then reports a failure. The model can see the following two lines instead of 301.
+
+```text
+[tuh:line x300] worker waiting for the next item
+failed item 17
+```
+
+The original file and command stay intact. Small or mostly unique results pass through. When Codex supplies text without an exit code, the filter limits itself to simple lookups and flags the missing status. Add `# token-use-harness:raw` to a shell command to keep literal output. Client output limits still apply.
+
+**Savings depend on the workload.** The hook runs locally after a command. The optional guidance consumes some context. Neither a smaller log nor a successful self-test measures a change in billed tokens.
+
+## Measure token use offline
+
+Use the included comparison tools to see whether a change saves tokens on the same tasks while preserving required answers. They count every recorded request, check your grades and flag individual regressions. You can also test whether an excerpt keeps the evidence you need before a model call.
+
 - All examples use synthetic data. The harness never searches for chat histories.
-- [Optimization guide](docs/guide.md) · [Data format and adapters](docs/format.md) · [MIT license](LICENSE)
+- [Optimization guide](docs/guide.md) · [Data format and adapters](docs/format.md)
 
-## Try it in a minute
+### Try the evaluator
 
 From the repository root, run the following commands. Use `python3` in place of `python` if needed.
 

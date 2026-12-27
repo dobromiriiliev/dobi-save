@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "token-use-harness"
-version = "0.1.0"
-description = "Evaluate token use and correctness in paired LLM runs, offline."
+version = "0.2.0"
+description = "Compact repetitive shell output in Codex and Claude Code and compare token use offline."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
