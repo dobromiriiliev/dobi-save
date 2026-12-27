@@ -5,9 +5,9 @@
 Enable this experimental integration once, then open the ordinary app from the Dock. The installer works with a compatible app in `/Applications`, a stable Python 3.10+ installation and Node 20+ (bundled when available). Use a trusted local machine and read [Local transport](#local-transport) first.
 
 ```sh
-python3 token-use-harness.pyz desktop install --dry-run --at-login
-python3 token-use-harness.pyz desktop install --at-login
-python3 token-use-harness.pyz desktop status
+python3 dobi-save.pyz desktop install --dry-run --at-login
+python3 dobi-save.pyz desktop install --at-login
+python3 dobi-save.pyz desktop status
 ```
 
 1. `desktop install` places the adapter in `$CODEX_HOME/token-use-harness/desktop` (normally under `~/.codex`) and sets `CODEX_CLI_PATH` for future applications in the current GUI login. Use a stable, private profile. Other apps that read this variable may use the same path. The installer refuses to replace another configured path.
@@ -21,14 +21,14 @@ The desktop path override is build-dependent. Tested with the server arguments a
 ### Remove or recover
 
 ```sh
-python3 token-use-harness.pyz desktop uninstall
+python3 dobi-save.pyz desktop uninstall
 ```
 
 Fully quit and reopen after removal. This clears the GUI setting only when it points to the managed adapter, removes the matching login item and deletes verified adapter files. Ordinary `uninstall` manages hooks and guidance separately. To switch from persistent to one-login mode, remove the desktop integration first, then run `desktop install`. If a modified file blocks removal, inspect `launchctl getenv CODEX_CLI_PATH`. Only if it points to this adapter, use `launchctl unsetenv CODEX_CLI_PATH` to recover this login. Restore the modified file and run `desktop uninstall` to remove persistence before signing in again.
 
 ## Single CLI session
 
-On macOS or Linux, start from your project directory using `python3 token-use-harness.pyz codex` or the optional standalone release file.
+On macOS or Linux, start from your project directory using `python3 dobi-save.pyz codex` or the optional standalone release file.
 
 ```sh
 python3 codex-tuh
@@ -63,6 +63,8 @@ Lines count from one in the earlier displayed body, excluding its header. A `[he
 ## Recover a result
 
 In a later Code Mode cell, `text(tuh.recall(2))` retrieves the original output supplied to the helper. Use `text(tuh.view(1))` for the earlier displayed body or `text(tuh.recall(2).split("\n").slice(48,54))` to retrieve only the relevant rows. These operations never rerun the command. They cannot recover upstream omissions. `text(tuh.rows(1, 49, 54))` expands local numeric and phrase definitions for displayed rows 49 through 54 of read 1. It refuses a range containing another marker. For a partial row marked `[r1:49@3-72]`, `text(tuh.slice(1, 49, 3, 72))` returns the exact matching text. Row and UTF-16 offsets start at one and include both endpoints. `tuh.clear()` clears the helper's history.
+
+An original-text citation such as `[src2:4-9]` refers to the input previously given to the display adapter, with line numbers starting at one. Use `text(tuh.source(2, 4, 9))`. For `[src2:4@1-40]` use `text(tuh.sourceSlice(2, 4, 1, 40))`. Both work from the existing session cache. See [original and displayed offsets](display.md#original-and-displayed-offsets) for the exact v0.13.0 grammar. Open a fresh session when changing adapter versions.
 
 The native session store holds up to 384 accepted reads and 3,145,728 UTF-16 units of result text, including abbreviated bodies. It may survive model context compaction. The model can lose sight of earlier rows even while recall remains available. A new host or session starts empty. Eviction and clearing make old results unavailable. Avoid storing sensitive output. Use the raw bypass before execution or start ordinary Codex for that work.
 

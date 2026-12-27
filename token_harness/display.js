@@ -2,20 +2,20 @@
 // Supply a distinct storage scope per session. Never wrap a parser or a pipe.
 function createDisplay({ load, store, text }, scope, options = {}) {
   if (typeof scope !== "string" || !scope) throw new Error("A session scope is required");
-  const key = "tuh/display/v1/" + scope;
+  const key = "tuh/display/v2/" + scope;
   const skips = new Set(options.skip || []);
   // Count raw and rendered text together, in UTF-16 code units.
   const maxReads = 384, limit = 3072 * 1024;
   const alert = /\b(?:errors?|warn(?:ings?)?|failed|failure|fatal|traceback|panic|denied)\b/i;
   const marker = "[tuh:";
-  const isCite = /\[(?:\+?r\d+|here):\d/;
+  const isCite = /\[(?:\+?r\d+|src\d+|here):\d/;
   const initial = () => ({ next: 1, reads: [] });
 
   // Avoid trading a short, cheap phrase for a long marker. This is a
   // bounded density estimate, not a substitute for a model tokenizer.
   const pieces = value => (value.match(/[A-Za-z]+|[0-9]{1,3}|[^\sA-Za-z0-9]/gu) || []).length;
-  const alias = /@[A-H]:/;
-  const template = /^~[A-P]:/;
+  const alias = /@[A-H]/;
+  const template = /^~[A-P]/;
   const numbers = /[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g;
   const protectedRow = row => isCite.test(row) || row.includes(marker) || template.test(row) || alert.test(row) ||
     /^(?:Warning: truncated output|Total output lines:)/.test(row) ||
@@ -28,13 +28,13 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const rows = body.split("\n");
     const keep = rows.map(protectedRow);
     const windows = [];
-    const width = narrow ? 144 : 480;
+    const width = narrow ? 144 : 768;
     // Limit both discovery and replacement work on large or adversarial logs.
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
       if (keep[i]) continue;
       for (const {index} of line.matchAll(/(?:^|(?<=[\s:=({\["',;]))(?=\S)/g)) {
-        if (line.length - index < 12 || windows.length === 8192) break;
+        if (line.length - index < 9 || windows.length === 8192) break;
         windows.push(line.slice(index, index + width));
       }
     }
@@ -42,15 +42,15 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const votes = new Map();
     for (let i = 1; i < windows.length; i++) {
       const a = windows[i-1], b = windows[i];
-      if (a.slice(0,12) !== b.slice(0,12)) continue;
-      let n = 12;
+      if (a.slice(0,9) !== b.slice(0,9)) continue;
+      let n = 9;
       while (n < a.length && a[n] === b[n]) n++;
       let key = a.slice(0,n);
       if (n < a.length || n < b.length || n === width) {
         key = key.replace(/[\p{L}\p{N}_]+$/u, "");
       }
       key = key.trimEnd();
-      if (key.length < 12 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
+      if (key.length < 9 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
       votes.set(key, (votes.get(key) || 0) + 1);
     }
 
@@ -61,8 +61,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     let header = "";
     for (const [key, count] of top) {
       const parts = pieces(key);
-      if ((parts - 3) * count < 11) continue;
-      const name = "@" + "ABCDEFGH"[defs.size] + ":";
+      if ((parts - 3) * count < 9) continue;
+      const name = "@" + "ABCDEFGH"[defs.size];
       const label = "[tuh:literal " + name + " = " + key + "]\n";
       let copies = 0;
       const changed = rows.map((line,i) => {
@@ -71,8 +71,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         copies += chunks.length - 1;
         return chunks.join(name);
       });
-      if (copies < 2 || (parts - 3) * (copies - 1) < 11 ||
-          (key.length - name.length) * copies - label.length < 28) continue;
+      if (copies < 2 || (parts - 3) * (copies - 1) < 9 ||
+          (key.length - name.length) * copies - label.length < 18) continue;
       defs.set(name, key);
       header += label;
       for (let i = 0; i < rows.length; i++) rows[i] = changed[i];
@@ -81,10 +81,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (!header) return body;
     const out = rows.join("\n");
     // Reject overlapping aliases or an ambiguous boundary.
-    if (out.replace(/@[A-H]:/g, name => defs.get(name)) !== body) return body;
+    if (out.replace(/@[A-H]/g, name => defs.get(name)) !== body) return body;
     const result = header + out;
-    // Saturated dictionaries can crowd out a shorter, more frequent phrase.
-    if (!narrow && defs.size === 8) return prefer(result, factor(body, raw, true));
+    // Long candidates can crowd out a shorter, more frequent phrase.
+    if (!narrow && defs.size >= 2) return prefer(result, factor(body, raw, true));
     return result;
   }
 
@@ -183,9 +183,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     }
     for (let i = 0; i < rows.length; ++i) {
       const line = rows[i];
-      const label = /^\[tuh:literal (@[A-H]:) = (.+)\]$/s.exec(line);
+      const label = /^\[tuh:literal (@[A-H]) = (.+)\]$/s.exec(line);
       const count = table.exec(line);
-      const spec = /^\[tuh:template (~[A-P]:) = (.+)\]$/s.exec(line);
+      const spec = /^\[tuh:template (~[A-P]) = (.+)\]$/s.exec(line);
       if (label) defs.set(label[1], label[2]);
       else if (count) {
         const size = Number(count[1]);
@@ -198,9 +198,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       } else if (spec) {
         patterns.set(spec[1], columns(spec[2]));
       } else if (patterns.size && template.test(line)) {
-        fill(i, patterns.get(line.slice(0,3)), line.slice(3));
+        fill(i, patterns.get(line.slice(0,2)), line.slice(2));
       } else if (defs.size && alias.test(line) && !line.includes(marker)) {
-        rows[i] = line.replace(/@[A-H]:/g, name => {
+        rows[i] = line.replace(/@[A-H]/g, name => {
           const value = defs.get(name);
           if (!value) throw Error("Missing literal");
           debit(value.length);
@@ -216,19 +216,19 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // changed text inline. Limit both candidates and compared characters.
   function slices(lines) {
     const wanted = new Map();
-    const eligible = line => line.length >= 40 && !protectedRow(line) && !alias.test(line);
+    const eligible = line => line.length >= 32 && !protectedRow(line) && !alias.test(line);
     function keys(line) {
-      return [line.trimStart().slice(0,16), line.trimEnd().slice(-16)];
+      return [line.trimStart().slice(0,24), line.trimEnd().slice(-24)];
     }
     for (const line of lines) {
-      if (eligible(line)) for (const k of keys(line)) if (k.length === 16) wanted.set(k, []);
+      if (eligible(line)) for (const k of keys(line)) if (k.length === 24) wanted.set(k, []);
     }
-    let budget = 240000;
-    function save(id, row, j, expanded) {
-      if (!wanted.size || row.length < 40 || expanded?.has(j)) return;
+    let budget = 480000;
+    function save(id, row, j, expanded, source) {
+      if (!wanted.size || row.length < 32 || expanded?.has(j)) return;
       for (const key of keys(row)) {
         const list = wanted.get(key);
-        if (list && list.length < 6 && eligible(row)) list.push({id, row, j});
+        if (list && list.length < 24 && eligible(row)) list.push({id, row, j, source});
       }
     }
     function shorten(line) {
@@ -236,16 +236,16 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const tags = keys(line);
       let best = null;
       for (const [side, key] of tags.entries()) {
-        for (const {id, row, j} of wanted.get(key) || []) {
+        for (const {id, row, j, source} of wanted.get(key) || []) {
           let a = side ? line.trimEnd().length : line.length - line.trimStart().length;
           let b = side ? row.trimEnd().length : row.length - row.trimStart().length;
           let n = 0;
           while (a && b && --budget > 0 && line[a-1] === row[b-1]) { a--; b--; }
           while (a+n < line.length && b+n < row.length && --budget > 0 && line[a+n] === row[b+n]) n++;
-          if (n < 40 || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
+          if (n < 32 || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
               /[\uD800-\uDBFF]/.test(line[a+n-1])) continue;
-          if (pieces(line.slice(a,a+n)) < 19) continue;
-          best = {a, n, label: "[r" + id + ":" + (j+1) + "@" + (b+1) + "-" + (b+n) + "]"};
+          if (pieces(line.slice(a,a+n)) < 15) continue;
+          best = {a, n, label: (source ? "[src" : "[r") + id + ":" + (j+1) + "@" + (b+1) + "-" + (b+n) + "]"};
         }
       }
       if (!best) return line;
@@ -260,25 +260,34 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const out = [], index = new Map();
     const wanted = reads && new Set(lines);
     const clips = reads && slices(lines);
-    function remember(id, rows, j, expanded) {
+    function remember(id, rows, j, expanded, source = false) {
       const row = rows[j];
-      clips?.save(id, row, j, expanded);
+      clips?.save(id, row, j, expanded, source);
       if ((wanted && !wanted.has(row)) || !row.trim() || protectedRow(row) || alias.test(row)) return;
       const found = index.get(row) || [];
-      if (found.length < 20) found.push([id, rows, j, expanded]);
+      if (found.length < 40) found.push({id, rows, j, expanded, source});
       index.set(row, found);
     }
     // Bound history scanning independently of the comparison budget.
-    let scan = 98304;
+    let scan = 98304, rawScan = 98304;
     for (let i = (reads?.length || 0) - 1; i >= 0 && scan > 0; --i) {
-      const { id, body } = reads[i];
+      const { id, body, original } = reads[i];
       const rows = body.split("\n");
       const expanded = body.includes("[tuh:template ") || body.includes("[tuh:rows ") || body.includes("[tuh:literal ")
         ? literalRows(rows) : null;
       for (let j = 0; j < rows.length && scan-- > 0; ++j) remember(id, rows, j, expanded);
+      // A compressed view can separate adjacent lines or hide a matching
+      // prefix. Index the same read's cached input separately. This never
+      // follows another marker or consults unseen output from a command.
+      if (original && rawScan > 0) {
+        const source = original.split("\n");
+        for (let j = 0; j < source.length && rawScan-- > 0; ++j) {
+          remember(id, source, j, null, true);
+        }
+      }
     }
 
-    let budget = 120000;
+    let budget = 200000;
     for (let i = 0; i < lines.length;) {
       const count = table.exec(lines[i]);
       if (count) {
@@ -289,7 +298,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
       let best = null;
       if (budget > 0) {
-        for (const [id, rows, j, expanded] of index.get(lines[i]) || []) {
+        for (const {id, rows, j, expanded, source} of index.get(lines[i]) || []) {
           let n = 0, size = 0, literal = false;
           while (--budget > 0 && i+n < lines.length && lines[i+n] === rows[j+n]
                  && !protectedRow(lines[i+n]) && !alias.test(lines[i+n])) {
@@ -297,13 +306,16 @@ function createDisplay({ load, store, text }, scope, options = {}) {
             size += lines[i+n].length + 1;
             n++;
           }
-          if (size < 30 || (best && n <= best.n)) continue;
-          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 12) continue;
-          best = { id, j, n, literal };
+          if (size < 26 || (best && n < best.n)) continue;
+          // For equal spans, prefer visible text to an original-only range.
+          if (best && n === best.n && (source || !best.source)) continue;
+          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 11) continue;
+          best = { id, j, n, literal, source };
         }
       }
       if (best) {
-        const where = best.id ? (best.literal ? "+r" : "r") + best.id : "here";
+        const prefix = best.source ? "src" : best.literal ? "+r" : "r";
+        const where = best.id ? prefix + best.id : "here";
         const end = best.n > 1 ? "-" + (best.j + best.n) : "";
         out.push("[" + where + ":" + (best.j+1) + end + "]");
         i += best.n;
@@ -358,7 +370,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
 
   // Fit one definition to matching rows that need not be adjacent.
   function scatter(body, raw) {
-    if (/~[A-P]:/.test(raw)) return body;
+    if (/~[A-P]/.test(raw)) return body;
     const lines = body.split("\n"), groups = new Map();
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -380,7 +392,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
       if (!pattern.includes("#")) continue;
       const rows = group.map(r => r.values.filter((v,j) => !fixed[j]).join("|"));
-      const old = group.map(r => lines[r.i]).join("\n"), packed = rows.join("\n~A:");
+      const old = group.map(r => lines[r.i]).join("\n"), packed = rows.join("\n~A");
       const gain = pieces(old) - pieces(packed) - pieces(pattern) - 12;
       if (gain >= 6 && old.length > packed.length + pattern.length + 40) {
         choices.push({pattern, rows, group, gain});
@@ -390,7 +402,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const labels = [];
     choices.sort((a, b) => b.gain - a.gain);
     for (const {pattern, rows, group} of choices.slice(0,16)) {
-      const name = "~" + "ABCDEFGHIJKLMNOP"[labels.length] + ":";
+      const name = "~" + "ABCDEFGHIJKLMNOP"[labels.length];
       labels.push("[tuh:template " + name + " = " + pattern + "]");
       group.forEach((r,j) => {lines[r.i] = name + rows[j];});
     }
@@ -451,7 +463,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const first = reads.shift();
       size -= first.raw.length + (first.view || "").length;
     }
-    const history = reads.filter(r => !r.binary).map(r => ({ id: r.id, body: r.view || r.raw }));
+    const history = reads.filter(r => !r.binary).map(r => ({
+      id: r.id, body: r.view || r.raw, original: r.view ? r.raw : null
+    }));
     let shorter;
     if (binary) {
       shorter = preview(lines, id);
@@ -493,26 +507,31 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   };
   // Resolve the exact displayed offsets used by a citation. Do not follow
   // links recursively or confuse display offsets with raw source numbers.
-  show.rows = (id, first, last = first) => {
-    const rows = show.view(id).split("\n");
+  function range(id, first, last, source) {
+    const read = find(id);
+    if (source && read.binary) throw new RangeError("Binary preview");
+    const rows = (source ? read.raw : read.view || read.raw).split("\n");
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
         first < 1 || last < first || last > rows.length) throw new RangeError("Invalid rows");
-    literalRows(rows);
+    if (!source) literalRows(rows);
     const result = rows.slice(first-1, last);
     if (result.some(row => row.includes(marker) || isCite.test(row))) throw new RangeError("Contains a marker");
     return result.join("\n");
-  };
+  }
+  show.rows = (id, first, last = first) => range(id, first, last, false);
+  show.source = (id, first, last = first) => range(id, first, last, true);
   show.clear = () => store(key, null);
   // Same one-based inclusive convention as rows, using JS string offsets.
-  show.slice = (id, row, first, last) => {
-    const line = show.rows(id, row);
+  function slice(line, first, last) {
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
         first < 1 || last < first || last > line.length ||
         /[\uDC00-\uDFFF]/.test(line[first-1]) || /[\uD800-\uDBFF]/.test(line[last-1])) {
       throw new RangeError("Invalid slice");
     }
     return line.slice(first-1, last);
-  };
+  }
+  show.slice = (id, row, first, last) => slice(show.rows(id, row), first, last);
+  show.sourceSlice = (id, row, first, last) => slice(show.source(id, row), first, last);
   return show;
 }
 

@@ -35,5 +35,7 @@ def write_sources(out, entry):
 
 
 if __name__ == "__main__":
-    build(ROOT / "dist" / "token-use-harness.pyz")
+    app = ROOT / "dist" / "dobi-save.pyz"
+    build(app)
+    app.with_name("token-use-harness.pyz").write_bytes(app.read_bytes())
     build(ROOT / "dist" / "codex-tuh", launcher=True)

@@ -104,7 +104,7 @@ def start(cli, node, host):
                     env[key] = (old + "," if old else "") + "127.0.0.1"
         except (OSError, ValueError, RecursionError):
             print(
-                "Token Use Harness could not start. Using native Codex.",
+                "Dobi Save could not start. Using native Codex.",
                 file=sys.stderr,
             )
     try:

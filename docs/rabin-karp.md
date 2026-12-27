@@ -6,7 +6,7 @@ A failed queue worker might print the same three lines 120 times. A line-by-line
 
 ![Compact queue retry example](visuals/rolling-blocks.svg)
 
-The first marker in the compact result means that the next **three** lines occurred **120 times in total**. The error is outside the block. To reproduce the example, run `python3 -m token_harness demo` from a checkout or `python3 token-use-harness.pyz demo` from the download folder.
+The first marker in the compact result means that the next **three** lines occurred **120 times in total**. The error is outside the block. To reproduce the example, run `python3 -m token_harness demo` from a checkout or `python3 dobi-save.pyz demo` from the download folder.
 
 ## Two paths through the same filter
 
@@ -74,8 +74,8 @@ The [test suite](../tests/test_blocks.py) forces every fingerprint to collide, c
 The interactive hook handles one completed event in one process. Starting a worker pool for each command would add overhead. The offline `audit` command supports **1–8 worker processes** across independently selected files.
 
 ```sh
-python3 token-use-harness.pyz audit build.log tests.log
-python3 token-use-harness.pyz audit --jobs 2 build.log tests.log --json
+python3 dobi-save.pyz audit build.log tests.log
+python3 dobi-save.pyz audit --jobs 2 build.log tests.log --json
 ```
 
 The two runs should return identical counts for unchanged inputs. Every worker processes a complete file, so a chunk boundary cannot split an eligible block. The parent collects sizes in input order even when workers finish out of order. The audit rejects duplicate file identities within a batch, unreadable inputs, NUL bytes, invalid UTF-8 and files over 2 MiB. Use regular text files. Diagnostics can include a failing path. A successful report contains counts and file positions only.

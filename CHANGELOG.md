@@ -1,21 +1,29 @@
 # Release history
 
-## [0.12.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.12.0)
+## [0.13.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.13.0)
+
+- Rename Token Use Harness to Dobi Save. The `dobi-save` command and `dobi-save.pyz` download use existing profiles. The previous command and download name remain available.
+
+- Reuse rows and slices from earlier original display inputs with `tuh.source` and `tuh.sourceSlice`. This avoids chains of references without increasing the retained history limit.
+- Compare more candidate matches, shorten the local labels and retry narrow phrase searches earlier. Custom decoders should review [original and displayed offsets](docs/display.md#original-and-displayed-offsets). The Python hooks and command exclusions are unchanged.
+- Save 31,541 additional displayed tokens (2.16%) over v0.12.0 in the [1,339-command Codex replay](docs/benchmark.md). The additional search took about 5.5 ms per display in a local timing test.
+
+## [0.12.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.12.0)
 
 - Cite exact parts of previous rows with `[r4:6@2-53]` and retrieve them with `tuh.slice(4, 6, 2, 53)`. Custom decoders should review the [new citation syntax](docs/display.md#read-and-resolve-references).
 - Share numeric patterns across separated measurements and compare phrase layouts when the dictionary fills.
 - Reuse shorter reads and retain up to 384 reads and 3,145,728 UTF-16 units per scope. Python hooks and existing exclusions are unchanged.
-- Save 25,942 additional displayed tokens (1.92%) over v0.11.0 in the [1,174-command Codex replay](docs/benchmark.md).
+- Save 25,942 additional displayed tokens (1.92%) over v0.11.0 in the [1,174-command Codex replay](docs/benchmark-v0.12.0.md).
 
-## [0.11.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.11.0)
+## [0.11.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.11.0)
 
 - Recognize data samples followed by plain text or code while preserving standalone JSON and JSON Lines.
 - Group numeric rows with exact spelling, try repeated phrases with two or more copies, and choose the smaller estimated display before printing.
-- Use shorter Code Mode citations and retrieve expanded rows with `tuh.rows(id, first, last)`. Review the [v0.11.0 marker syntax](https://github.com/dobromiriiliev/token-use-harness/blob/v0.11.0/docs/display.md#read-and-resolve-references) before using a custom decoder.
+- Use shorter Code Mode citations and retrieve expanded rows with `tuh.rows(id, first, last)`. Review the [v0.11.0 marker syntax](https://github.com/dobromiriiliev/dobi-save/blob/v0.11.0/docs/display.md#read-and-resolve-references) before using a custom decoder.
 - Retain up to 320 reads and 2,359,296 UTF-16 code units per scope. Python hooks, command arguments and existing exclusions are unchanged.
 - Save 51,924 additional displayed tokens (4.62%) over v0.10.0 on an [847-command Codex replay](docs/benchmark-v0.11.0.md).
 
-## [0.10.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.10.0)
+## [0.10.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.10.0)
 
 - Keep more eligible Code Mode reads in the session, up to 256 reads and 1,572,864 UTF-16 units of raw and rendered text together. Index only candidate rows from the current display.
 - Reuse repeated blocks within the current display. Reconstruct consecutive line numbers from explicit ranges and preserve Windows line endings.
@@ -23,21 +31,21 @@
 - Leave Python hooks, client settings, exclusions and direct Claude Code behavior unchanged.
 - Save 61,384 additional displayed tokens (6.24%) over v0.9.0 in a [622-command Codex replay](docs/benchmark-v0.10.0.md). The combined reduction with a separate local filter was 21.87% with history retained and 11.55% with history cleared at each compaction.
 
-## [0.9.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.9.0)
+## [0.9.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.9.0)
 
 - Combine classic output filters with cross-read matching and local phrase definitions in [Code Mode](docs/automatic.md). Keep the direct Codex and Claude Code paths unchanged.
 - Allow shorter, dense matches and retain up to 64 accepted reads within the existing session text limit. Keep earlier definitions and aliased rows out of future references.
 - Test exact recovery, warnings, exclusions, eviction and the boundary between nested and ordinary calls.
 - Measure 13,017 fewer displayed tokens than v0.8.0 in a [350-command Codex replay](docs/benchmark-v0.9.0.md). Upgrade the desktop adapter and hooks separately and review both changed Codex commands.
 
-## [0.8.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.8.0)
+## [0.8.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.8.0)
 
 - Enable [automatic Code Mode displays](docs/automatic.md) in compatible macOS desktop builds. Use `desktop install --at-login` once, then launch normally. The opt-in installer manages a login-wide CLI override and a removable login item. Use `desktop status` or `desktop uninstall` to check or reverse it.
 - Run a single CLI session on macOS or Linux with `codex-tuh` or `token-use-harness codex`. Retrieve original results with `tuh.recall(id)`.
 - Keep single-result filters in the Codex pre-hook and delegate cross-read matching to the active JavaScript helper. Respect saved exclusions and opt-outs. Review updated Codex hook commands before trusting them.
 - Test display handling, process cleanup, configuration conflicts and rollback. The desktop adapter uses experimental interfaces and a local loopback bridge. Review [the compatibility notes](docs/automatic.md#macos-desktop) before installation.
 
-## [0.7.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.7.0)
+## [0.7.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.7.0)
 
 - Enable [automatic session reuse](docs/install.md#automatic-session-reuse) in Codex and Claude Code. Compare exact rows against a bounded portion of the current local transcript. Use `install --no-session-reuse` to disable transcript access. The hook writes no separate history.
 - Install the Codex Code Mode pre-hook by default on POSIX with Bash or zsh. It requests `allow` for a filtered version of selected nested reads. Use `install codex --no-code-mode` to keep the adapter disabled on upgrade. Check both hook definitions in `/hooks` before trusting them.
@@ -46,14 +54,14 @@
 - Use up to eight exact field-local literals as a fallback for changing rows in the shared Python filter. Check the inverse before emitting a replacement.
 - Ship a separate [JavaScript display helper](docs/display.md) for custom Code Mode wrappers with explicit storage, recall and an optional lossy binary preview. The installer leaves binary previews off.
 
-## [0.6.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.6.0)
+## [0.6.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.6.0)
 
 - Expand the optional [Codex Code Mode adapter](docs/install.md#supported-code-mode-lookups) to cover numbered source, print-only ranges, counts and selected read pipelines.
 - Validate all stages before rewriting a lookup. Recognize limited path patterns, directory changes, literal thread settings and lists of reads. Leave unknown stages untouched.
 - Test the new forms and failure cases on Bash and zsh, including raw output, exclusions, exit status, stderr and both pipefail settings.
 - Run `install codex` to upgrade an existing adapter and review the changed pre-hook. The output filter, post-hooks and Claude Code integration are unchanged from v0.5.0.
 
-## [0.5.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.5.0)
+## [0.5.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.5.0)
 
 - Preserve the text of numbered lines while recording contiguous ranges, padding and separators.
 - Abbreviate one repeated directory per field and reference exact repeated passages separated by other text.
@@ -61,14 +69,14 @@
 - Add three synthetic demo cases, [marker documentation](docs/markers.md) and independent reconstruction tests.
 - Upgrade with `install`, then review each changed Codex hook. The shared filter changed. Code Mode still recognizes the same commands.
 
-## [0.4.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.4.0)
+## [0.4.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.4.0)
 
 - Add an [opt-in Code Mode adapter](docs/install.md#codex-code-mode) for Codex on Bash and zsh. Nested JavaScript now receives compact stdout on supported lookups.
 - Keep the original direct Bash and Claude Code filters. Preserve exclusions, original stream bytes on fallback and the exit status of a failed read.
 - Use `install codex --code-mode` to enable, `status codex` to check, and `install codex --no-code-mode` to remove just the adapter. Review the new pre-hook separately in Codex.
 - Cover real shell pipelines, raw mode, unsupported command shapes, adapter ownership, upgrades and uninstall in the test suite.
 
-## [0.3.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.3.0)
+## [0.3.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.3.0)
 
 - Detect adjacent repeated blocks of 2–64 lines using Rabin–Karp fingerprints and exact comparisons.
 - Run `demo` without installation to see synthetic examples and a control with no reduction.
@@ -76,7 +84,7 @@
 - Use `--skip-command` to coexist with other output tools. Reinstalling now retains the guidance mode and exclusions. Use `--with-guidance` or `--clear-skips` to change them.
 - [Upgrade instructions](docs/install.md#files-updates-and-removal) include hook review after a definition change.
 
-## [0.2.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.2.0)
+## [0.2.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.2.0)
 
 - Added Codex and Claude Code support, a reversible installer, dry runs, local self-tests and a single-file Python download.
 - Folded neighboring identical lines, repeated path prefixes and test progress.

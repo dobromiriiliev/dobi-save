@@ -13,7 +13,7 @@ Use this only for a sequence of related reads that the same session will actuall
 Inspect the [source](../token_harness/display.js), or print the same file from the reviewed archive.
 
 ```sh
-python3 token-use-harness.pyz display-helper
+python3 dobi-save.pyz display-helper
 ```
 
 In a Code Mode wrapper, include the reviewed `createDisplay` function once and call it with the session's `load`, `store` and `text` functions. For a Node wrapper, `require("./token_harness/display.js")` returns the same factory. Use a fresh scope for each session. Supply the same command exclusions you gave the hooks. The JavaScript helper never reads a shell profile.
@@ -45,13 +45,31 @@ Lines 6–23 refer to the previously displayed body of read 4, counting from one
 - `text(show.view(4))` displays the cited body. `text(show.recall(8))` retrieves the current original output even if it contains references to an evicted read. Limit recalls to the rows needed. A full recall can outweigh a saving.
 - `show.clear()` drops the namespace. Use it after context resets and at the end of a task. Start a fresh scope for unrelated work.
 - Storage contains the original output and abbreviated bodies. The helper stores no command text separately, opens no files and sends no network requests. The supplied storage controls persistence. Keep it session-local. Each scope retains at most 384 accepted reads and 3,145,728 UTF-16 code units of result text. Evicted reads raise an explicit error. Never assume earlier messages remain in model context.
-- The function passes through failed or unfinished results, raw requests, configured exclusions, existing markers, standalone JSON and JSON Lines, terminal controls, very short reads and results above 65,536 UTF-16 units or 8,192 lines. Outputs below 200 units pass through. From 200 through 511 units, a read needs a smaller display to enter history. A whole-row match must span 30 units including separators. Runs below 160 units need 12 word, number or punctuation groups. A shorter text layout must save more than 30 units and more than nine estimated groups. The read header adds a cost even if no row repeats. Measure this on the whole session.
+- The function passes through failed or unfinished results, raw requests, configured exclusions, existing markers, standalone JSON and JSON Lines, terminal controls, very short reads and results above 65,536 UTF-16 units or 8,192 lines. Outputs below 200 units pass through. From 200 through 511 units, a read needs a smaller display to enter history. A whole-row match must span 26 units including separators. Runs below 160 units need 11 word, number or punctuation groups. A shorter text layout must save more than 30 units and more than nine estimated groups. The read header adds a cost even if no row repeats. Measure this on the whole session.
 
 ## Short citations and numeric rows
 
 In v0.12.0, `[r4:6-23]` replaces the v0.11.0 form `[tuh:r4:6-23]`. A single row uses `[r4:6]`. Count from one after the read header. Definitions, column labels and other markers each occupy one displayed row.
 
-For a partially changed line, `[r4:6@2-53]` copies units 2–53 from row 6 of displayed read 4. Keep the text on either side. The offsets are inclusive and start at one. They count UTF-16 code units, as in JavaScript. Use `text(tuh.slice(4, 6, 2, 53))` in automatic mode or `show.slice(4, 6, 2, 53)` in the manual helper. Slices require a direct source and at least 40 matching units and 19 estimated groups. They cannot split surrogate pairs, hide diagnostic rows or traverse references. The matcher considers up to six sources per prefix or suffix and budgets 240,000 character comparisons. A result containing existing citation syntax passes through.
+For a partially changed line, `[r4:6@2-53]` copies units 2–53 from row 6 of displayed read 4. Keep the text on either side. The offsets are inclusive and start at one. They count UTF-16 code units, as in JavaScript. Use `text(tuh.slice(4, 6, 2, 53))` in automatic mode or `show.slice(4, 6, 2, 53)` in the manual helper. Slices require a direct source and at least 32 matching units and 15 estimated groups. They cannot split surrogate pairs, hide diagnostic rows or traverse references. The matcher considers up to 24 sources per 24-unit prefix or suffix and budgets 480,000 character comparisons. A result containing existing citation syntax passes through.
+
+### Original and displayed offsets
+
+In v0.13.0 a previous read can supply a match directly from its original text. If read 4 showed an earlier reference in place of its first ten lines, line 6 in the original can differ from line 6 in the display. Use the marker to choose the right lookup.
+
+| Marker | What it copies | Automatic lookup |
+| --- | --- | --- |
+| `[r4:6-8]` | Plain displayed lines 6 through 8 | `tuh.rows(4, 6, 8)` |
+| `[+r4:6-8]` | Displayed lines after local definitions are expanded | `tuh.rows(4, 6, 8)` |
+| `[src4:6-8]` | Original lines 6 through 8 | `tuh.source(4, 6, 8)` |
+| `[r4:6@2-53]` | Part of a displayed line | `tuh.slice(4, 6, 2, 53)` |
+| `[src4:6@2-53]` | Part of an original line | `tuh.sourceSlice(4, 6, 2, 53)` |
+
+For a single original row, `[src4:6]` corresponds to `tuh.source(4, 6)`. Replace `tuh` with `show` for the manual helper. The original is the exact string previously supplied to the adapter in this session, including any upstream omissions. It is already stored for `recall`. Neither lookup executes a command or follows a nested reference. A missing read, invalid range or split surrogate pair raises a range error. Binary previews cannot supply original rows.
+
+Custom decoders should also update local definitions. The display adapter now uses two-character names such as `@A` and `~A`. Read exactly two characters, then resume at the following character. Pre-existing labels disable that particular substitution. The v0.13.0 adapter uses a fresh storage namespace so old definitions are never decoded with the new syntax. The Python hooks retain their existing format.
+
+### Numeric rows
 
 A shortened example shows how a numeric table works.
 
@@ -66,21 +84,21 @@ Substitute each row's values from left to right for the `#` slots, splitting on 
 
 `[+r4:6-8]` uses rows 6–8 of displayed read 4 after substituting that read's local phrases and numeric values. Keep the physical offsets of the displayed body. `text(show.rows(4, 6, 8))` or `text(tuh.rows(4, 6, 8))` retrieves just those rows. This lookup refuses invalid offsets or a range containing a control marker. It never follows other references. Use `recall` for original source numbering.
 
-When other lines separate matching measurements, the helper can define up to 16 patterns, `~A:` through `~P:`. A pattern requires at least three matching rows. Each occurrence stays in its original position. For example, the first value row below expands to `worker 07 latency=+1.020 ms`. The warning remains visible. If any pattern name already appears in the raw text, this transformation is disabled.
+When other lines separate matching measurements, the helper can define up to 16 patterns, `~A` through `~P`. A pattern requires at least three matching rows. Each occurrence stays in its original position. For example, the first value row below expands to `worker 07 latency=+1.020 ms`. The warning remains visible. If any pattern name already appears in the raw text, this transformation is disabled.
 
 ```text
-[tuh:template ~A: = worker # latency=# ms]
-~A:07|+1.020
+[tuh:template ~A = worker # latency=# ms]
+~A07|+1.020
 WARNING worker 08 slow
-~A:08|+5.040
-~A:09|1e-04
+~A08|+5.040
+~A09|1e-04
 ```
 
 A command can print a data sample and then a listing, a log or source code. The adapter looks for at least two lines distinguishable from JSON data after a supported opening. It leaves pure JSON and JSON Lines untouched. JavaScript receives the original result. If another consumer needs exact visible text, request `# token-use-harness:raw`.
 
 ## Repetitions and line numbers in one display
 
-`[here:2-18]` copies rows 2 through 18 of this same displayed body. Count from one after the read header, including any definitions and range markers. Each source row must be plain text and precede the marker. These local references exclude markers, diagnostics and aliases. The matcher scans at most 98,304 rows of history, considers up to twenty locations per starting row and budgets 120,000 comparisons per pass.
+`[here:2-18]` copies rows 2 through 18 of this same displayed body. Count from one after the read header, including any definitions and range markers. Each source row must be plain text and precede the marker. These local references exclude markers, diagnostics and aliases. The matcher scans at most 98,304 displayed rows and 98,304 original rows. It considers up to 40 locations per starting row and budgets 200,000 row comparisons per pass.
 
 For a source listing the helper may replace a run of 12 to 96 consecutive prefixes with one range. For example, `[tuh:lines 98-109 width 4 tab]` describes twelve rows. To restore the text, follow these steps.
 
@@ -92,9 +110,9 @@ A gap, inconsistent padding, a delimiter change or a protected diagnostic ends a
 
 ## Local phrase definitions
 
-After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal @A: = packages/core/src/worker/]` defines `@A:` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. Only `expand` citations can use earlier aliased rows. The helper always skips the definitions themselves. It leaves common diagnostic rows, references and truncation markers alone.
+After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal @A = packages/core/src/worker/]` defines `@A` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. Only `+r` citations can use earlier aliased rows. The helper always skips the definitions themselves. It leaves common diagnostic rows, references and truncation markers alone.
 
-The helper compares at most 8,192 windows of up to 480 units, tries at most 96 phrases per pass and accepts up to eight definitions. If all eight slots fill, it also tries a 144-unit window and keeps the lower estimated cost. Each phrase needs at least two occurrences and must pass size, density and exact reconstruction checks. Existing alias syntax disables substitution. The automatic mode keeps lossy binary previews off.
+The helper compares at most 8,192 windows of up to 768 units, tries at most 96 phrases per pass and accepts up to eight definitions. If at least two slots fill, it also tries a 144-unit window and keeps the lower estimated cost. Each phrase needs at least nine units and two occurrences and must pass size, density and exact reconstruction checks. Existing alias syntax disables substitution. The automatic mode keeps lossy binary previews off.
 
 ## Optional binary preview
 

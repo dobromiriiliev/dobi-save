@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .installer import FOLDER, parse, profile, read, validate_skips
 
-HELP = """Usage: token-use-harness codex [exec] [Codex client options] [prompt]
+HELP = """Usage: dobi-save codex [exec] [Codex client options] [prompt]
 
 Launch Codex with automatic display reuse for this invocation.
 Requires macOS or Linux, Node 20+ and a Codex build with app-server
@@ -219,7 +219,7 @@ def main(argv=None):
     try:
         return launch(args)
     except (ValueError, OSError) as exc:
-        print(f"token-use-harness codex: {exc}", file=sys.stderr)
+        print(f"dobi-save codex: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130

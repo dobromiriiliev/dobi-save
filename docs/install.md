@@ -1,5 +1,7 @@
 # Automatic token optimization
 
+Dobi Save was previously called Token Use Harness. Use one copy of `dobi-save.pyz` or install the `dobi-save` package from GitHub. Both read the same profile. For an existing hooks-only setup, repeat `install --hooks-only`. Keep the existing profile directories in place. The old command and archive name are compatibility aliases. Run `python3 dobi-save.pyz --version` to check the download.
+
 [Home](../README.md) · [Filter source](../token_harness/hook.py) · [Installer source](../token_harness/installer.py) · [Measure results](guide.md)
 
 ## Set up once
@@ -9,15 +11,15 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.12.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.13.0 dobi-save install
 ```
 
-**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.12.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.12.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.13.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.13.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
-python3 token-use-harness.pyz install --dry-run
-python3 token-use-harness.pyz install
-python3 token-use-harness.pyz status
+python3 dobi-save.pyz install --dry-run
+python3 dobi-save.pyz install
+python3 dobi-save.pyz status
 ```
 
 **From a checkout**, substitute `python3 -m token_harness` from the repository root. All three methods use the same commands. Keep the Python interpreter available. The checkout and download can be moved or deleted once installed.
@@ -62,9 +64,9 @@ Ask the client to run `cat sample-rows.log` and show the result. In a **separate
 
 ## Automatic JavaScript displays
 
-On compatible macOS builds, run `python3 token-use-harness.pyz desktop install --at-login` once, fully quit the app and open it normally. This opt-in changes the login-wide `CODEX_CLI_PATH` and adds a removable login item. Read [setup, limits and recovery](automatic.md) first. Keep the same profile for removal. Upgrade desktop files with the same desktop command. Run `desktop uninstall` to remove this integration separately from the hooks.
+On compatible macOS builds, run `python3 dobi-save.pyz desktop install --at-login` once, fully quit the app and open it normally. This opt-in changes the login-wide `CODEX_CLI_PATH` and adds a removable login item. Read [setup, limits and recovery](automatic.md) first. Keep the same profile for removal. Upgrade desktop files with the same desktop command. Run `desktop uninstall` to remove this integration separately from the hooks.
 
-For one CLI session on macOS or Linux, run `python3 token-use-harness.pyz codex`. Both paths need Node 20+ and a matching Code Mode host. Neither automatically trusts hooks.
+For one CLI session on macOS or Linux, run `python3 dobi-save.pyz codex`. Both paths need Node 20+ and a matching Code Mode host. Neither automatically trusts hooks.
 
 
 ## Codex Code Mode
@@ -74,9 +76,9 @@ A script that calls `tools.exec_command` can receive the original output even wh
 On POSIX with `SHELL` set to Bash or zsh, a normal install or upgrade configures this adapter automatically. Earlier versions did not save a disabled preference, so use `--no-code-mode` during upgrade to keep an older post-hook-only setup. To restore the adapter after opting out, run the following.
 
 ```sh
-python3 token-use-harness.pyz install codex --code-mode --dry-run
-python3 token-use-harness.pyz install codex --code-mode
-python3 token-use-harness.pyz status codex
+python3 dobi-save.pyz install codex --code-mode --dry-run
+python3 dobi-save.pyz install codex --code-mode
+python3 dobi-save.pyz status codex
 ```
 
 Start a new session. In `/hooks`, review both user Bash entries. The new `PreToolUse` entry runs `code_mode.py pre` and the original `PostToolUse` entry runs `hook.py codex`. No trust decisions are made by the installer. The local status check exercises the adapter on synthetic input. Use the [session test](#see-it-work-in-a-session) to check actual delivery.
@@ -89,7 +91,7 @@ Start a new session. In `/hooks`, review both user Bash entries. The new `PreToo
 - The same text filters and command exclusions apply. The pipe bypasses the ordinary plain-text lookup rule so a result is packed once. Non-UTF-8, streams above 2 MiB and streams still open after the half-second collection window pass through. Every Bash event incurs a pre-hook process startup. Each selected lookup starts an additional filter. Piping may change terminal-sensitive formatting.
 - **For exact text or code that parses output**, append `# token-use-harness:raw` to the lookup before running it. The adapter cannot inspect the JavaScript consumer. Use `--no-code-mode` if scripts depend on exact shell output without a raw marker. It does not turn Code Mode on in Codex.
 
-Run `python3 token-use-harness.pyz install codex --no-code-mode` to remove only the adapter. Ordinary reinstalls preserve the selection and exclusion list. Use an installer at least as new as your installed version.
+Run `python3 dobi-save.pyz install codex --no-code-mode` to remove only the adapter. Ordinary reinstalls preserve the selection and exclusion list. Use an installer at least as new as your installed version.
 
 ### Supported Code Mode lookups
 
@@ -121,7 +123,7 @@ Use `install --hooks-only` to leave your existing instructions in charge. This a
 To avoid filtering an already reduced result, supply the names of the tools you already use. Replace both sample names with yours.
 
 ```sh
-python3 token-use-harness.pyz install --hooks-only --skip-command log-slicer --skip-command narrow-search
+python3 dobi-save.pyz install --hooks-only --skip-command log-slicer --skip-command narrow-search
 ```
 
 The list is local to each selected profile. A new list replaces the old list. An upgrade with no list preserves the old one. Use `install --clear-skips` to remove all exclusions. Names are stored in the hook command and state file, so use only non-sensitive executable names. Up to 32 simple names are accepted. Use a basename such as `log-slicer` instead of its path.
@@ -212,5 +214,5 @@ To build the single-file download from the tagged source, run the following from
 ```sh
 python3 -m unittest discover -s tests
 python3 scripts/build_zipapp.py
-python3 dist/token-use-harness.pyz install --dry-run
+python3 dist/dobi-save.pyz install --dry-run
 ```

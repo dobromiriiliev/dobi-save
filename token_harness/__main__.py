@@ -35,7 +35,8 @@ def main(argv=None):
         from .launcher import main as launch
 
         return launch(argv[1:])
-    cli = argparse.ArgumentParser(prog="token-use-harness", description=__doc__)
+    cli = argparse.ArgumentParser(prog="dobi-save", description=__doc__)
+    cli.add_argument("--version", action="version", version="Dobi Save 0.13.0")
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
     from . import desktop

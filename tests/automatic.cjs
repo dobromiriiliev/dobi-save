@@ -69,6 +69,8 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   assert.match(b.out, /\[r1:1-56\]\nWARNING changed 56 sample/);
   assert.equal(b.ctx.tuh.recall(2), changed);
   assert.equal(b.ctx.tuh.view(1), body);
+  assert.equal(b.ctx.tuh.source(2,57), "WARNING changed 56 sample");
+  assert.equal(b.ctx.tuh.sourceSlice(2,57,1,7), "WARNING");
   assert.equal(b.ctx.tuh.slice(1,1,1,5), body.slice(0,5));
   assert.equal((await read(new Map(), r)).out, a.out);
   for (const extra of [
@@ -122,7 +124,9 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   assert(mixed.out.includes("[tuh:rows 42] worker # rate #"));
   assert.equal(mixed.ctx.tuh.rows(1,3,4), "worker 0 rate 2\nworker 1 rate 3");
   assert.equal(mixed.ctx.tuh.recall(1), mix.output);
-  assert((await read(state, mix)).out.includes("[+r1:3-44]"));
+  const again = await read(state, mix);
+  assert(again.out.includes("[src1:1-43]"));
+  assert.equal(again.ctx.tuh.source(1,1,43), mix.output);
   assert.equal((await read(state, mix, "cat x # token-use-harness:raw")).out, mix.output);
   assert.equal((await read(state, mix, "skip-tool x")).out, mix.output);
   vm.runInNewContext(preload([]).toString(), {});

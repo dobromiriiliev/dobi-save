@@ -1,58 +1,60 @@
-# Token Use Harness
+# Dobi Save
 
 **Shorten repetitive command output in Codex and Claude Code.** Local hooks keep the failure, the retry count and one copy of the log. The optional Codex Code Mode adapter also reuses lines from previous reads. An offline evaluator helps you measure the difference on your own tasks.
 
-[Stable v0.12.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.12.0/token-use-harness.pyz) · [Install](#install) · [Benchmark](#benchmark-on-1174-codex-commands) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Stable v0.13.0](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.13.0/dobi-save.pyz) · [Install](#install) · [Benchmark](#benchmark-on-1339-codex-commands) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 Python 3.10+ · Standard library hooks · No telemetry · Offline evaluator
 
-## Benchmark on 1,174 Codex commands
+## Benchmark on 1,339 Codex commands
 
-**v0.12.0 used 25,942 fewer displayed tokens (1.92%) than v0.11.0** in an offline replay of 1,568 results from two Codex Code Mode sessions. Both versions used the same separate filter for selecting source excerpts. Together, v0.12.0 and the filter saved **525,976 tokens (28.46%)** against the estimated baseline without either tool.
+**v0.13.0 saved 31,541 more displayed tokens (2.16%) than v0.12.0** on the same 1,820 results from two Codex Code Mode sessions. With a separate excerpt filter held fixed, the combined saving reached **643,572 tokens (31.10%)** against the estimated baseline without either tool.
 
 | Configuration | Displayed tokens | Saved vs baseline | Reduction |
 | --- | ---: | ---: | ---: |
-| Neither tool, estimated | 1,847,933 | — | — |
-| v0.6.0 + filter, recorded | 1,711,971 | 135,962 | 7.36% |
-| v0.11.0 desktop + filter, replay | 1,347,899 | 500,034 | 27.06% |
-| **v0.12.0 desktop + filter, replay** | **1,321,957** | **525,976** | **28.46%** |
+| Neither tool, estimated | 2,069,286 | — | — |
+| v0.6.0 + filter, recorded | 1,905,573 | 163,713 | 7.91% |
+| v0.12.0 desktop + filter, replay | 1,457,255 | 612,031 | 29.58% |
+| **v0.13.0 desktop + filter, replay** | **1,425,714** | **643,572** | **31.10%** |
 
-Citing unchanged parts of edited lines saved 6,099 tokens. Shorter citations saved 5,594 and sharing number patterns across separated rows saved 4,766. We reconstructed all 664 changed displays and verified all 4,302 references to previous reads.
+This is an offline development replay. The largest gain came from reusing adjacent lines in earlier original results, even when the previous display abbreviated them. That change alone saved 18,149 tokens. Independent checks reconstructed all 762 changed displays and verified all 3,761 references to earlier reads.
 
-**One display shrank from 4,816 tokens to 220 (95.43%).** All 25 references in that example pointed to reads from before a context compaction. Without that history, the display used 4,786 tokens. Clearing history at every compaction reduced overall savings to 15.50%, still 20,479 tokens ahead of v0.11.0 with the same resets.
+**One display shrank from 2,581 tokens to 40 (98.45%).** With history cleared at each context compaction, it used 366 tokens and the overall saving was 16.76%. The main comparison keeps bounded history and assumes no extra lookups.
 
-The sample guided development. The replay counts displayed text once, includes 78 results that grew and assumes no extra retrievals. Billing, whole-session input and Claude Code savings require separate measurements.
+The sample informed development. The count includes 25 results that grew. The standalone helper added about 5.5 ms per display here. Billing, task quality and Claude Code savings require separate measurements.
 
-[Benchmark details](docs/benchmark.md) · [Earlier 847-command replay](docs/benchmark-v0.11.0.md) · [New reference syntax](docs/display.md#read-and-resolve-references)
+[Benchmark details](docs/benchmark.md) · [Earlier 1,174-command replay](docs/benchmark-v0.12.0.md) · [Reference syntax](docs/display.md#read-and-resolve-references)
 
 ## Use the normal Codex desktop app
 
 On compatible macOS builds, the harness can shorten repeated output at the point Code Mode displays it. JavaScript keeps the original command result for parsing. A changed warning stays visible, and `tuh.recall(2)` can bring back the full second read.
 
-[Download the release](https://github.com/dobromiriiliev/token-use-harness/releases/latest) and run this once from the download folder. Fully quit and reopen the app from the Dock. Keep opening it normally.
+[Download dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.13.0/dobi-save.pyz) and run this once from the download folder. Fully quit and reopen the app from the Dock. Keep opening it normally.
 
 ```sh
-python3 token-use-harness.pyz desktop install --at-login
+python3 dobi-save.pyz desktop install --at-login
 ```
 
-This experimental option sets `CODEX_CLI_PATH` for your macOS GUI login and installs a removable login item. Other apps can see the setting. It requires Node 20+, a compatible bundled Codex CLI and host, and a trusted local machine. Read [compatibility, local transport and removal](docs/automatic.md) before enabling it. For a single CLI session on macOS or Linux, run `python3 token-use-harness.pyz codex`.
+This experimental option sets `CODEX_CLI_PATH` for your macOS GUI login and installs a removable login item. Other apps can see the setting. It requires Node 20+, a compatible bundled Codex CLI and host, and a trusted local machine. Read [compatibility, local transport and removal](docs/automatic.md) before enabling it. For a single CLI session on macOS or Linux, run `python3 dobi-save.pyz codex`.
 
 The desktop adapter and hooks update separately. To use both, run the desktop command and the [hook installer](#install) from the same release. Review any new or changed Codex commands in `/hooks`. Both Codex and Claude Code can [reuse earlier tool results](docs/install.md#automatic-session-reuse) through hooks alone. Savings depend on repetition and client support.
 
 ## Install
 
+**Upgrading from Token Use Harness?** Download `dobi-save.pyz` and run the same installation commands you used before. Dobi Save updates the existing hooks in place and keeps your exclusions. If you use the desktop adapter, update it separately. The `token-use-harness` command, profile directories, `# token-use-harness:raw` and `tuh` references still work.
+
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.12.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.13.0 dobi-save install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.12.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.13.0/dobi-save.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
-python3 token-use-harness.pyz install
+python3 dobi-save.pyz install
 ```
 
 The same command upgrades both clients. Open a fresh session and complete any client review. The installer never grants trust. No extra JavaScript, database or API key is needed for automatic reuse.
@@ -64,14 +66,14 @@ The same command upgrades both clients. Open a fresh session and complete any cl
 | **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, a Code Mode `PreToolUse` hook on supported shells and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.12.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.13.0/SHA256SUMS)
 
 ### Already using a context tool?
 
 Keep your existing instructions with `--hooks-only`. Exclude any tool that already trims output by its executable name. For example, if you use a tool named `log-slicer`, run the following.
 
 ```sh
-python3 token-use-harness.pyz install --hooks-only --skip-command log-slicer
+python3 dobi-save.pyz install --hooks-only --skip-command log-slicer
 ```
 
 Repeat `--skip-command` for more names. Reinstalling preserves your choices and updates the existing entry. For a single raw lookup, ask the agent to run `cat build.log # token-use-harness:raw`.
@@ -90,7 +92,7 @@ Both commands still run. The hook compares exact displayed rows in the current s
 
 ## Try it without installing
 
-Run `python3 token-use-harness.pyz demo`. From a checkout, use `python3 -m token_harness demo`. The [eight synthetic examples](token_harness/demo.py) run locally without editing settings.
+Run `python3 dobi-save.pyz demo`. From a checkout, use `python3 -m token_harness demo`. The [eight synthetic examples](token_harness/demo.py) run locally without editing settings.
 
 | Shell text | Before | After | Bytes saved |
 | --- | ---: | ---: | ---: |
@@ -120,7 +122,7 @@ The nested command hook sees selected shell output. The [desktop and CLI integra
 Use the offline `audit` command to estimate the potential savings on specific files before changing either client. It reports byte counts in input order. It leaves the files unchanged and omits contents and filenames from successful reports.
 
 ```sh
-python3 token-use-harness.pyz audit --jobs 2 build.log tests.log --json
+python3 dobi-save.pyz audit --jobs 2 build.log tests.log --json
 ```
 
 Each worker handles one complete file. That keeps a repeated block together even when it spans many lines. One worker is the default. Parallel processing is optional and applies only to offline batches. [Parallel design and limits](docs/rabin-karp.md#parallel-work)
@@ -129,17 +131,17 @@ Each worker handles one complete file. That keeps a repeated block together even
 
 | Goal | Command with the downloaded file |
 | --- | --- |
-| Preview changes to one client | `python3 token-use-harness.pyz install codex --dry-run` |
-| Disable transcript reads in both profiles | `python3 token-use-harness.pyz install --no-session-reuse` |
-| Restore automatic reuse | `python3 token-use-harness.pyz install --session-reuse` |
-| Restore nested lookups | `python3 token-use-harness.pyz install codex --code-mode` |
-| Disable nested Codex reads and display reuse at next launch | `python3 token-use-harness.pyz install codex --no-code-mode` |
-| Test installed filters with synthetic data | `python3 token-use-harness.pyz status` |
-| Add guidance to an existing hooks-only profile | `python3 token-use-harness.pyz install --with-guidance` |
-| Clear exclusions | `python3 token-use-harness.pyz install --clear-skips` |
-| Remove only Claude Code integration | `python3 token-use-harness.pyz uninstall claude` |
-| Remove the desktop adapter and login item | `python3 token-use-harness.pyz desktop uninstall` |
-| Remove both clients’ hooks and managed guidance | `python3 token-use-harness.pyz uninstall` |
+| Preview changes to one client | `python3 dobi-save.pyz install codex --dry-run` |
+| Disable transcript reads in both profiles | `python3 dobi-save.pyz install --no-session-reuse` |
+| Restore automatic reuse | `python3 dobi-save.pyz install --session-reuse` |
+| Restore nested lookups | `python3 dobi-save.pyz install codex --code-mode` |
+| Disable nested Codex reads and display reuse at next launch | `python3 dobi-save.pyz install codex --no-code-mode` |
+| Test installed filters with synthetic data | `python3 dobi-save.pyz status` |
+| Add guidance to an existing hooks-only profile | `python3 dobi-save.pyz install --with-guidance` |
+| Clear exclusions | `python3 dobi-save.pyz install --clear-skips` |
+| Remove only Claude Code integration | `python3 dobi-save.pyz uninstall claude` |
+| Remove the desktop adapter and login item | `python3 dobi-save.pyz desktop uninstall` |
+| Remove both clients’ hooks and managed guidance | `python3 dobi-save.pyz uninstall` |
 
 ### Privacy and troubleshooting
 
