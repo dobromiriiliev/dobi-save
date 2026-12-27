@@ -195,7 +195,11 @@ class Session(unittest.TestCase):
         e = nested("cat data") | dict(
             self.meta(self.codex), tool_use_id=nested("")["tool_use_id"]
         )
-        for options, expected in (([], SAME), (["--no-session-reuse"], BODY)):
+        for options, display, expected in (
+            ([], "0", SAME),
+            (["--no-session-reuse"], "0", BODY),
+            ([], "1", BODY),
+        ):
             pre = subprocess.run(
                 [
                     sys.executable,
@@ -209,7 +213,9 @@ class Session(unittest.TestCase):
                 capture_output=True,
                 check=True,
                 text=True,
-                env=dict(os.environ, SHELL="/bin/bash"),
+                env=dict(
+                    os.environ, SHELL="/bin/bash", TOKEN_USE_HARNESS_DISPLAY=display
+                ),
             )
             command = json.loads(pre.stdout)["hookSpecificOutput"]["updatedInput"][
                 "command"

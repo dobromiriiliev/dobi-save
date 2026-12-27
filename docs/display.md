@@ -1,6 +1,8 @@
 # Advanced Code Mode display helper
 
-[Automatic session reuse](install.md#automatic-session-reuse) already runs in supported Codex and Claude Code hooks with a normal installation. No wrapper is needed for that feature. Use this separate JavaScript helper only if you own the final Code Mode display and need wider coverage or explicit recall. It skips results the hooks already marked.
+For the macOS desktop adapter and optional CLI launcher, see [Automatic Code Mode displays](automatic.md). It loads this helper and recognizes eligible displays without editing JavaScript.
+
+[Automatic session reuse](install.md#automatic-session-reuse) already runs in supported Codex and Claude Code hooks with a normal installation. No wrapper is needed for that feature. Use the manual setup below only if you own the final Code Mode display and need wider coverage or explicit recall. It skips results the hooks already marked.
 
 This optional function replaces a wrapper's final call to `text(result.output)`. It runs after command execution and after any parsing. It works even when the shell command is outside the adapter's allowlist. The original result object stays available to the caller. Installing the Python hooks does not start a cache.
 

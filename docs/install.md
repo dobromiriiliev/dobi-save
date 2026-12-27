@@ -9,10 +9,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.7.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.8.0 token-use-harness install
 ```
 
-**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.7.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.8.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.8.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 token-use-harness.pyz install --dry-run
@@ -35,7 +35,8 @@ python3 token-use-harness.pyz status
 | Verify a single client locally | `status claude` or `status codex` |
 | Preview removal | `uninstall --dry-run` |
 | Remove one client | `uninstall codex` or `uninstall claude` |
-| Remove both | `uninstall` |
+| Remove the optional desktop override and login item | `desktop uninstall` |
+| Remove both hook installations | `uninstall` |
 
 ## Automatic session reuse
 
@@ -56,8 +57,15 @@ Ask the client to run `cat sample-rows.log` and show the result. In a **separate
 - The hook uses the session identifier and transcript path supplied by the client. It checks the profile location and filename and rejects symlinks, hard links and files owned by another user where ownership is available. Codex uses dated rollout files below `sessions/`. Claude Code uses session files below `projects/`. No history directory is searched. The nested pipe receives only a validated rollout basename.
 - Reading a transcript can bring private chat records into local process memory. Only recognized earlier tool-result text is indexed for matches. The hook does not index prompts, private reasoning, raw execution events or hidden JavaScript values. It writes no cache, edits no transcript and makes no network requests. Client storage and retention still apply. Use `--no-session-reuse` to prevent transcript reads.
 - The scan looks back at most 16 MiB, 32 result records and 393,216 candidate characters. It stops at recognized compaction, rollback or session boundaries. Concurrent calls, subagents, disabled history, delayed writes, sandbox restrictions and unsupported client formats can limit coverage. Missing, incomplete or inaccessible records fall back to single-result filtering. A transcript cannot guarantee that every row remains in model context.
-- When exact evidence matters, use the raw marker on the original command. If an earlier read falls out of context, request just the needed lines from a safe source. Never repeat side effects to recover text. Automatic references add no stored recall copy.
+- When exact evidence matters, use the raw marker on the original command. If an earlier read falls out of context, request just the needed lines from a safe source. Never repeat side effects to recover text. Hook references add no stored recall copy. The optional JavaScript helper has a separate, bounded session store.
 - The separate [JavaScript display helper](display.md) can work on final Code Mode displays, including commands that the pre-hook skips. It requires an explicit wrapper and session storage. Its savings can differ considerably from the hooks. Count follow-up reads and evaluate the whole task before making a token or cost claim.
+
+## Automatic JavaScript displays
+
+On compatible macOS builds, run `python3 token-use-harness.pyz desktop install --at-login` once, fully quit the app and open it normally. This opt-in changes the login-wide `CODEX_CLI_PATH` and adds a removable login item. Read [setup, limits and recovery](automatic.md) first. Keep the same profile for removal. Upgrade desktop files with the same desktop command. Run `desktop uninstall` to remove this integration separately from the hooks.
+
+For one CLI session on macOS or Linux, run `python3 token-use-harness.pyz codex`. Both paths need Node 20+ and a matching Code Mode host. Neither automatically trusts hooks.
+
 
 ## Codex Code Mode
 
@@ -177,7 +185,7 @@ Single-result filters skip fields shorter than 1,024 characters. Session reuse a
 
 The installer respects [Codex instruction precedence](https://learn.chatgpt.com/docs/agent-configuration/agents-md) and uses [Claude Code user memory](https://code.claude.com/docs/en/memory). It adds one Bash post-hook per client, merges existing JSON keys and preserves other hooks. The Code Mode integration also installs `token-use-harness/code_mode.py` and a separate Bash pre-hook in Codex. JSON formatting may change. The marked guidance is appended. Each selected profile also gets a standalone `token-use-harness/hook.py` and a `token-use-harness/state.json` recording the interpreter, file hash and information needed for removal. No project files or trust records are written.
 
-Run `install` again with the desired flags to refresh the interpreter or upgrade using a newer release. Both Codex hook commands carry a version identifier for the shared filter. After a filter change, check each configured hook in `/hooks` and trust it only after review. Run `uninstall` with the same profile directories to remove the managed files and entries. Start a new session after changes. Settings added outside the managed entries are kept. Empty profile directories can remain.
+Run `install` again with the desired flags to refresh the interpreter or upgrade using a newer release. Both Codex hook commands carry a version identifier for the shared filter. After a filter change, check each configured hook in `/hooks` and trust it only after review. Run `uninstall` with the same profile directories to remove managed hook files and entries. Run the separate desktop uninstall command if you enabled the GUI override. Start a new session after changes. Settings added outside the managed entries are kept. Empty profile directories can remain.
 
 ## Troubleshooting
 

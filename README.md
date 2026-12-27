@@ -2,23 +2,35 @@
 
 **Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
 
-[Download v0.7.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Download v0.8.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.8.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-Python 3.10+ · Standard library only · No API keys · No telemetry · Works offline after download
+Python 3.10+ · Standard library hooks · No telemetry · Offline evaluator
 
-**New in v0.7.0** · Both clients can [reuse earlier tool results](docs/install.md#automatic-session-reuse) automatically. When a second read changes one line in a long report, the model can see the change between two short references to the previous report. The first read needs no extra header. Savings depend on repetition and client support.
+## Use the normal Codex desktop app
+
+**New in v0.8.0** · On compatible macOS builds, the harness can shorten repeated output at the point Code Mode displays it. JavaScript keeps the original command result for parsing. A changed warning stays visible, and `tuh.recall(2)` can bring back the full second read.
+
+[Download the release](https://github.com/dobromiriiliev/token-use-harness/releases/latest) and run this once from the download folder. Fully quit and reopen the app from the Dock. Keep opening it normally.
+
+```sh
+python3 token-use-harness.pyz desktop install --at-login
+```
+
+This experimental option sets `CODEX_CLI_PATH` for your macOS GUI login and installs a removable login item. Other apps can see the setting. It requires Node 20+, a compatible bundled Codex CLI and host, and a trusted local machine. Read [compatibility, local transport and removal](docs/automatic.md) before enabling it. For a single CLI session on macOS or Linux, run `python3 token-use-harness.pyz codex`.
+
+The optional desktop setup is independent of the hooks below. Both Codex and Claude Code can [reuse earlier tool results](docs/install.md#automatic-session-reuse) through hooks alone. Savings depend on repetition and client support.
 
 ## Install
 
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.7.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.8.0 token-use-harness install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.8.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 token-use-harness.pyz install
@@ -33,7 +45,7 @@ The same command upgrades both clients. Open a fresh session and complete any cl
 | **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, a Code Mode `PreToolUse` hook on supported shells and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.8.0/SHA256SUMS)
 
 ### Already using a context tool?
 
@@ -102,16 +114,17 @@ Each worker handles one complete file. That keeps a repeated block together even
 | Disable transcript reads in both profiles | `python3 token-use-harness.pyz install --no-session-reuse` |
 | Restore automatic reuse | `python3 token-use-harness.pyz install --session-reuse` |
 | Restore nested lookups | `python3 token-use-harness.pyz install codex --code-mode` |
-| Remove just the Code Mode adapter | `python3 token-use-harness.pyz install codex --no-code-mode` |
+| Disable nested Codex reads and display reuse at next launch | `python3 token-use-harness.pyz install codex --no-code-mode` |
 | Test installed filters with synthetic data | `python3 token-use-harness.pyz status` |
 | Add guidance to an existing hooks-only profile | `python3 token-use-harness.pyz install --with-guidance` |
 | Clear exclusions | `python3 token-use-harness.pyz install --clear-skips` |
 | Remove only Claude Code integration | `python3 token-use-harness.pyz uninstall claude` |
-| Remove both | `python3 token-use-harness.pyz uninstall` |
+| Remove the desktop adapter and login item | `python3 token-use-harness.pyz desktop uninstall` |
+| Remove both clients’ hooks and managed guidance | `python3 token-use-harness.pyz uninstall` |
 
 ### Privacy and troubleshooting
 
-For eligible output, the hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The harness writes no separate history and sends no data over the network. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets.
+For eligible output, the hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The hooks write no separate history and make no network requests. The optional [Code Mode bridge](docs/automatic.md#local-transport) uses an unauthenticated loopback port on this computer. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets.
 
 - **No visible change?** Run `status`, verify the hook in a new session and try [the synthetic log](docs/install.md#see-it-work-in-a-session). The terminal panel may display the full log while the model gets the short version.
 - **Using another Bash hook?** Check its behavior before combining result replacements. Exclude commands it already handles. Per-project or managed policies can also affect activation.

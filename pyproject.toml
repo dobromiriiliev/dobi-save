@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "token-use-harness"
-version = "0.7.0"
+version = "0.8.0"
 description = "Compact repetitive shell output in Codex and Claude Code and compare token use offline."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,10 +12,11 @@ license = "MIT"
 dependencies = []
 
 [project.scripts]
+codex-tuh = "token_harness.launcher:main"
 token-use-harness = "token_harness.__main__:main"
 
 [tool.setuptools]
 packages = ["token_harness"]
 
 [tool.setuptools.package-data]
-token_harness = ["display.js"]
+token_harness = ["display.js", "automatic.js", "bridge.cjs"]

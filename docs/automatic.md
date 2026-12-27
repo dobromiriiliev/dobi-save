@@ -1,0 +1,85 @@
+# Automatic Code Mode displays
+
+## macOS desktop
+
+Enable this experimental integration once, then open the ordinary app from the Dock. The installer works with a compatible app in `/Applications`, a stable Python 3.10+ installation and Node 20+ (bundled when available). Use a trusted local machine and read [Local transport](#local-transport) first.
+
+```sh
+python3 token-use-harness.pyz desktop install --dry-run --at-login
+python3 token-use-harness.pyz desktop install --at-login
+python3 token-use-harness.pyz desktop status
+```
+
+1. `desktop install` places the adapter in `$CODEX_HOME/token-use-harness/desktop` (normally under `~/.codex`) and sets `CODEX_CLI_PATH` for future applications in the current GUI login. Use a stable, private profile. Other apps that read this variable may use the same path. The installer refuses to replace another configured path.
+2. `--at-login` adds `~/Library/LaunchAgents/org.token-use-harness.desktop.plist` to restore that variable at sign-in. Omit the flag for a one-login trial on a new install. `--stage-only` writes the files without changing login settings. Staging over a previously enabled installation updates those files in place.
+3. Fully quit and reopen the app. Start a new Code Mode session and try the smoke test below. `desktop status` checks files and login settings. It cannot tell whether an already-running app loaded the adapter.
+
+The adapter keeps the signed bundle intact. It forwards ordinary calls to the bundled CLI and recognizes the desktop stdio app-server launch with `features.code_mode_host=true` and `--analytics-default-enabled`. It supplies a local host only for that launch. If the adapter cannot start the bridge, it delegates to the native CLI. An incompatible app update, missing interpreter, moved bundle or later bridge failure can still prevent startup or Code Mode execution.
+
+The desktop path override is build-dependent. Tested with the server arguments and bundled binaries from macOS build 26.1218.51550 and CLI 0.180.0-alpha.5.1 using an isolated profile. The app can ignore the override or omit optional working-directory overrides for browser, Node and artifact tools or an app-specific Git credential helper when it sees an external CLI. Check integrations you rely on. This adapter does not change account settings or grant hook trust.
+
+### Remove or recover
+
+```sh
+python3 token-use-harness.pyz desktop uninstall
+```
+
+Fully quit and reopen after removal. This clears the GUI setting only when it points to the managed adapter, removes the matching login item and deletes verified adapter files. Ordinary `uninstall` manages hooks and guidance separately. To switch from persistent to one-login mode, remove the desktop integration first, then run `desktop install`. If a modified file blocks removal, inspect `launchctl getenv CODEX_CLI_PATH`. Only if it points to this adapter, use `launchctl unsetenv CODEX_CLI_PATH` to recover this login. Restore the modified file and run `desktop uninstall` to remove persistence before signing in again.
+
+## Single CLI session
+
+On macOS or Linux, start from your project directory using `python3 token-use-harness.pyz codex` or the optional standalone release file.
+
+```sh
+python3 codex-tuh
+python3 codex-tuh exec "Inspect the failing test output"
+```
+
+This path needs Python 3.10+, Node 20+ and a matching Codex CLI and host. The CLI must support `app-server --code-mode-host`, `--remote unix://…`, `code_mode` and `code_mode_only`. Use `TUH_CODEX_HOST` only for an absolute path to a trusted matching CLI companion in a custom layout. The desktop installer requires the bundled host.
+
+The CLI client connects to a private local app-server. Some local-only CLI options are unavailable with `--remote`. Native approvals, project permissions and sandbox settings still apply. Exiting ends this instance. It does not change the desktop, shell profile or hook configuration. Regular Codex usage charges still apply to both methods.
+
+## Working with hooks
+
+Both methods read saved exclusions from the Codex profile. An explicit `--no-session-reuse` or `--no-code-mode` disables display reuse on the next start. Restart after changing preferences. If you use the optional [hooks](install.md), update them separately and review any new commands. The v0.8.0 pre-hook retains single-result filters and delegates cross-read matching to the display helper when active. Older hooks may match first. The helper skips output already containing `[tuh:`. Claude Code continues using its normal hook.
+
+## What changes
+
+[Codex hooks for Code Mode](https://learn.chatgpt.com/docs/hooks#tool-calls-from-code-mode) see nested calls. Both integrations also reach the final display through the [app-server host option](https://github.com/openai/codex/blob/main/codex-rs/app-server/src/code_mode_host.rs). The CLI launcher enables Code Mode. The desktop adapter follows app settings. Each prepends the reviewed helper to each supported cell before the bundled host runs it. This adds local processing time and shifts source line numbers in some JavaScript errors. The prelude is outside the model prompt.
+
+A successful `tools.exec_command` still runs once. Its original promise, result and output remain available to JavaScript. The helper watches for the first `text` call equal to the entire output string, with one command so far and room in the display budget. Other values, parsed objects and slices pass through. A later command cannot undo an earlier display. The helper does not track the provenance of two identical strings.
+
+A first eligible read gets a small header. If a later read repeats rows around a changed line, its display might be
+
+```text
+[tuh:read 2]
+[tuh:same read 1 lines 1-50]
+WARNING worker 51 stopped
+[tuh:same read 1 lines 52-85]
+```
+
+Lines count from one in the earlier displayed body, excluding its header. Read the [matching rules and limits](display.md#read-and-resolve-references). Failures, running commands, binary data, recognized structured output, existing markers and excluded commands pass through. Lossy binary preview stays off. Omission markers from an already clipped command stay visible. Use `# token-use-harness:raw` on the original command for literal output.
+
+## Recover a result
+
+In a later Code Mode cell, `text(tuh.recall(2))` retrieves the original output supplied to the helper. Use `text(tuh.view(1))` for the earlier displayed body or `text(tuh.recall(2).split("\n").slice(48,54))` to retrieve only the relevant rows. These operations never rerun the command. They cannot recover upstream omissions. `tuh.clear()` clears the helper's history.
+
+The native session store holds up to 32 accepted reads and 393,216 UTF-16 units of result text, including abbreviated bodies. It may survive model context compaction. The model can lose sight of earlier rows even while recall remains available. A new host or session starts empty. Eviction and clearing make old results unavailable. Avoid storing sensitive output. Use the raw bypass before execution or start ordinary Codex for that work.
+
+## Local transport
+
+The CLI launcher uses a short-lived private directory for three source files and an app-server Unix socket. Desktop uses installed files and preserves the app’s normal stdio connection to its server. A Node HTTP/2 bridge listens on an ephemeral `127.0.0.1` port and forwards Code Mode traffic to the native host over stdio. It never handles account or model HTTP requests. The loopback endpoint has no separate authentication. Use this feature only on trusted local machines. Each connection gets a separate host, and only one connection is served at a time. The helper creates no transcript or output cache on disk. Codex still manages its own normal session data.
+
+The [bridge](../token_harness/bridge.cjs) changes only the source field in supported uncompressed Execute requests. Unknown encodings, oversized requests and hashbang scripts pass through. A missing companion, unsupported CLI flag or failed host can prevent Code Mode execution. Use plain Codex if your build is incompatible.
+
+## Build and verify
+
+```sh
+python3 scripts/build_zipapp.py
+./dist/codex-tuh --help
+python3 -m unittest discover -s tests
+node tests/display.cjs
+node tests/automatic.cjs
+```
+
+For a smoke test, ask Codex to display the full output of the same long, non-sensitive text report in two separate Code Mode cells using `text(result.output)`. Look for a read header on the first display and a reference on the second. A task that reads unique text can grow because of headers. Count all headers and any recalls, then compare complete tasks before drawing conclusions about cost.

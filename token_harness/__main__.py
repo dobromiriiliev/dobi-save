@@ -30,9 +30,18 @@ def report(data):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["codex"]:
+        from .launcher import main as launch
+
+        return launch(argv[1:])
     cli = argparse.ArgumentParser(prog="token-use-harness", description=__doc__)
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
+    from . import desktop
+
+    desktop.command(commands)
+    commands.add_parser("codex", help="start Codex with automatic Code Mode displays")
     commands.add_parser(
         "display-helper", help="print optional Code Mode display source for review"
     )
@@ -87,6 +96,8 @@ def main(argv=None):
             )
     args = cli.parse_args(argv)
     try:
+        if args.cmd == "desktop":
+            return desktop.manage(args)
         if args.cmd == "display-helper":
             from importlib.resources import files
 

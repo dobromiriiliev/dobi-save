@@ -305,7 +305,13 @@ def handle(event, skips=()):
     if sibling.is_symlink() or not (sibling.is_file() and python.is_file()):
         return None
     parts = [str(python), "-I", "-S", "-B", str(script), "filter"]
-    if "--no-session-reuse" not in skips and event.get("session_id"):
+    # The launcher's final display owns session reuse. Keep standalone
+    # filtering and never add two kinds of references to the same output.
+    if (
+        "--no-session-reuse" not in skips
+        and event.get("session_id")
+        and os.environ.get("TOKEN_USE_HARNESS_DISPLAY") != "1"
+    ):
         import runpy
 
         try:

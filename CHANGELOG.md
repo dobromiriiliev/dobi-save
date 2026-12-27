@@ -1,5 +1,12 @@
 # Release history
 
+## [0.8.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.8.0)
+
+- Enable [automatic Code Mode displays](docs/automatic.md) in compatible macOS desktop builds. Use `desktop install --at-login` once, then launch normally. The opt-in installer manages a login-wide CLI override and a removable login item. Use `desktop status` or `desktop uninstall` to check or reverse it.
+- Run a single CLI session on macOS or Linux with `codex-tuh` or `token-use-harness codex`. Retrieve original results with `tuh.recall(id)`.
+- Keep single-result filters in the Codex pre-hook and delegate cross-read matching to the active JavaScript helper. Respect saved exclusions and opt-outs. Review updated Codex hook commands before trusting them.
+- Test display handling, process cleanup, configuration conflicts and rollback. The desktop adapter uses experimental interfaces and a local loopback bridge. Review [the compatibility notes](docs/automatic.md#macos-desktop) before installation.
+
 ## [0.7.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.7.0)
 
 - Enable [automatic session reuse](docs/install.md#automatic-session-reuse) in Codex and Claude Code. Compare exact rows against a bounded portion of the current local transcript. Use `install --no-session-reuse` to disable transcript access. The hook writes no separate history.
