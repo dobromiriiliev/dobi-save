@@ -31,8 +31,8 @@ for (const unknown of [
   frame(source(original), Buffer.of(67)), frame(source(original), Buffer.of(58, 0))
 ]) assert.equal(prepare(unknown, prefix), unknown);
 
-const body = Array.from({length:100}, (_, i) => "row " + i + " sample").join("\n");
-const changed = body.replace("row 56", "WARNING changed 56");
+const body = Array.from({length:100}, (_, i) => "row #" + i + " sample").join("\n");
+const changed = body.replace("row #56", "WARNING changed 56");
 function cell(mem, result, budget = 10000) {
   const calls = [], prints = [];
   const promise = Promise.resolve(result);
@@ -66,7 +66,7 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   const a = await read(mem, r, undefined, undefined, ["earlier text"]);
   assert.equal(a.out, "[tuh:read 1]\n" + body);
   const b = await read(mem, {...r,output:changed});
-  assert.match(b.out, /\[tuh:same read 1 lines 1-56\]\nWARNING changed 56 sample/);
+  assert.match(b.out, /\[tuh:r1:1-56\]\nWARNING changed 56 sample/);
   assert.equal(b.ctx.tuh.recall(2), changed);
   assert.equal(b.ctx.tuh.view(1), body);
   assert.equal((await read(new Map(), r)).out, a.out);
@@ -102,13 +102,28 @@ async function read(mem, result, cmd = "cat file", budget, prior) {
   const fresh = new Map();
   const compact = await read(fresh, target);
   assert(compact.out.includes("[tuh:lines 1000-1069 width 0 :]"));
-  assert(compact.out.includes("[tuh:same here lines "));
+  assert(compact.out.includes("[tuh:here:"));
   assert(compact.out.includes("WARNING visible\r\n"));
   assert.equal(target.output, source);
   assert.equal(compact.ctx.tuh.recall(1), source);
   assert.equal((await read(fresh, target, "cat file # token-use-harness:raw")).out, source);
   assert.equal((await read(fresh, target, "/bin/skip-tool file")).out, source);
   assert.equal((await read(fresh, {...target, output:compact.out})).out, compact.out);
+  // A balanced data stream stays raw even with braces and escapes in strings.
+  const doc = JSON.stringify({body, name: "a ] }", list: [true, false, null]}, null, 2);
+  for (const output of [doc, doc + "\n" + doc, JSON.stringify([body, true, false, null])]) {
+    assert.equal((await read(fresh, {exit_code:0, output})).out, output);
+  }
+  const listing = Array.from({length:42}, (_,i) => "worker " + i + " rate " + (i+2)).join("\n");
+  const mix = {exit_code:0, output:'{"flag":true}\n' + listing};
+  const state = new Map();
+  const mixed = await read(state, mix);
+  assert(mixed.out.includes("[tuh:rows 42] worker # rate #"));
+  assert.equal(mixed.ctx.tuh.rows(1,3,4), "worker 0 rate 2\nworker 1 rate 3");
+  assert.equal(mixed.ctx.tuh.recall(1), mix.output);
+  assert((await read(state, mix)).out.includes("[tuh:expand r1:3-44]"));
+  assert.equal((await read(state, mix, "cat x # token-use-harness:raw")).out, mix.output);
+  assert.equal((await read(state, mix, "skip-tool x")).out, mix.output);
   vm.runInNewContext(preload([]).toString(), {});
   console.log("Automatic Code Mode display and gRPC frame checks passed");
 })().catch(error => { console.error(error); process.exitCode=1; });

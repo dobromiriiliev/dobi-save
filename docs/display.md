@@ -36,7 +36,7 @@ Supply the reviewed function directly in the wrapper. Keep its code separate fro
 
 ```text
 [tuh:read 8]
-[tuh:same read 4 lines 6-23]
+[tuh:r4:6-23]
 WARNING new result
 ```
 
@@ -44,16 +44,35 @@ Lines 6–23 refer to the previously displayed body of read 4, counting from one
 
 - `text(show.view(4))` displays the cited body. `text(show.recall(8))` retrieves the current original output even if it contains references to an evicted read. Limit recalls to the rows needed. A full recall can outweigh a saving.
 - `show.clear()` drops the namespace. Use it after context resets and at the end of a task. Start a fresh scope for unrelated work.
-- Storage contains the original output and abbreviated bodies. The helper stores no command text separately, opens no files and sends no network requests. The supplied storage controls persistence. Keep it session-local. Each scope retains at most 256 accepted reads and 1,572,864 UTF-16 code units of result text. Evicted reads raise an explicit error. Never assume earlier messages remain in model context.
-- The function passes through failed or unfinished results, raw requests, configured exclusions, existing markers, detected structured text, terminal controls, very short reads and results above 65,536 UTF-16 units or 8,192 lines. Only complete matching rows can form a reference. The row run must span at least 48 units including row separators. Runs below 160 units need at least 16 word, number or punctuation groups to justify a reference. This estimate can differ from actual tokens. The candidate body must save more than 64 units. The read header adds a cost even if no row repeats. Measure this on the whole session.
+- Storage contains the original output and abbreviated bodies. The helper stores no command text separately, opens no files and sends no network requests. The supplied storage controls persistence. Keep it session-local. Each scope retains at most 320 accepted reads and 2,359,296 UTF-16 code units of result text. Evicted reads raise an explicit error. Never assume earlier messages remain in model context.
+- The function passes through failed or unfinished results, raw requests, configured exclusions, existing markers, standalone JSON and JSON Lines, terminal controls, very short reads and results above 65,536 UTF-16 units or 8,192 lines. Only complete matching rows can form a reference. The row run must span at least 48 units including row separators. Runs below 160 units need at least 16 word, number or punctuation groups to justify a reference. This estimate can differ from actual tokens. The candidate body must save more than 64 units. The read header adds a cost even if no row repeats. Measure this on the whole session.
+
+## Short citations and numeric rows
+
+v0.11.0 shortens the older `[tuh:same read 4 lines 6-23]` to `[tuh:r4:6-23]`. A single row uses `[tuh:r4:6]`. Count from one after the read header. Definitions, column labels and other markers each occupy one displayed row.
+
+A shortened example shows how a numeric table works.
+
+```text
+[tuh:rows 3] worker # latency=# ms
+07|+1.020
+08|-0.03
+09|1e-04
+```
+
+Substitute each row's values from left to right for the `#` slots, splitting on `|`. Preserve spelling, spaces and line endings. The first row becomes `worker 07 latency=+1.020 ms`. A group needs 3–96 adjacent rows with identical text between the numbers. Constant columns remain in the label. A literal `#`, diagnostic, marker or alias prevents packing that line. The helper compares alternate layouts, including plain rows, before selecting one.
+
+`[tuh:expand r4:6-8]` uses rows 6–8 of displayed read 4 after substituting that read's local phrases and numeric values. Keep the physical offsets of the displayed body. `text(show.rows(4, 6, 8))` or `text(tuh.rows(4, 6, 8))` retrieves just those rows. This lookup refuses invalid offsets or a range containing a control marker. It never follows other references. Use `recall` for original source numbering.
+
+A command can print a data sample and then a listing, a log or source code. The adapter looks for at least two lines distinguishable from JSON data after a supported opening. It leaves pure JSON and JSON Lines untouched. JavaScript receives the original result. If another consumer needs exact visible text, request `# token-use-harness:raw`.
 
 ## Repetitions and line numbers in one display
 
-`[tuh:same here lines 2-18]` copies rows 2 through 18 of this same displayed body. Count from one after the read header, including any definitions and range markers. Each source row must be plain text and precede the marker. A reference can never include another marker, a diagnostic or an alias. The matcher scans at most 98,304 rows of history, considers up to twelve locations per starting row and budgets 120,000 comparisons per pass.
+`[tuh:here:2-18]` copies rows 2 through 18 of this same displayed body. Count from one after the read header, including any definitions and range markers. Each source row must be plain text and precede the marker. These local references exclude markers, diagnostics and aliases. The matcher scans at most 98,304 rows of history, considers up to twelve locations per starting row and budgets 120,000 comparisons per pass.
 
 For a source listing the helper may replace a run of 12 to 96 consecutive prefixes with one range. For example, `[tuh:lines 98-109 width 4 tab]` describes twelve rows. To restore the text, follow these steps.
 
-1. Record the local phrase definitions. Replace references with the indicated plain rows of the original **displayed** bodies. Keep the original offsets throughout.
+1. Record the local phrase definitions. Replace citations with their source rows, expanding local values for `expand` citations. Restore numeric tables and remove their labels. Keep the original offsets throughout.
 2. Expand local aliases once and remove the definition lines.
 3. For each range, remove the marker and prefix the next rows with the consecutive decimal numbers. Pad on the left with spaces up to the stated minimum width, then append the delimiter. `tab` and `space` represent one tab and one space respectively. The other delimiters are `:` and `-`. Keep all remaining indentation.
 
@@ -61,9 +80,9 @@ A gap, inconsistent padding, a delimiter change or a protected diagnostic ends a
 
 ## Local phrase definitions
 
-After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal @A: = packages/core/src/worker/]` defines `@A:` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. The helper never cites a definition or an aliased row from an earlier read. It leaves common diagnostic rows, references and truncation markers alone.
+After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal @A: = packages/core/src/worker/]` defines `@A:` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. Only `expand` citations can use earlier aliased rows. The helper always skips the definitions themselves. It leaves common diagnostic rows, references and truncation markers alone.
 
-The helper compares at most 8,192 windows of 144 units, tries at most 48 phrases and accepts up to eight definitions. Each phrase needs at least three occurrences and must pass size, density and exact reconstruction checks. Existing alias syntax disables substitution. The automatic mode keeps lossy binary previews off.
+The helper compares at most 8,192 windows of 144 units, tries at most 64 phrases and accepts up to eight definitions. Each phrase needs at least two occurrences and must pass size, density and exact reconstruction checks. Existing alias syntax disables substitution. The automatic mode keeps lossy binary previews off.
 
 ## Optional binary preview
 

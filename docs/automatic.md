@@ -53,18 +53,18 @@ A first eligible read gets a small header. If a later read repeats rows around a
 
 ```text
 [tuh:read 2]
-[tuh:same read 1 lines 1-50]
+[tuh:r1:1-50]
 WARNING worker 51 stopped
-[tuh:same read 1 lines 52-85]
+[tuh:r1:52-85]
 ```
 
-Lines count from one in the earlier displayed body, excluding its header. A `[tuh:same here lines 2-9]` reference points to earlier printed rows of the current result. A `[tuh:lines 10-29 width 0 :]` marker restores the next twenty expanded rows with consecutive numbers and a colon. Read the [matching rules and limits](display.md#read-and-resolve-references). Failures, running commands, binary data, recognized structured output, existing markers and excluded commands pass through. Lossy binary preview stays off. Omission markers from an already clipped command stay visible. Use `# token-use-harness:raw` on the original command for literal output.
+Lines count from one in the earlier displayed body, excluding its header. A `[tuh:here:2-9]` reference points to earlier printed rows of the current result. An `[tuh:expand r1:6-9]` citation uses the values defined in read 1. A `[tuh:lines 10-29 width 0 :]` marker restores the next twenty expanded rows with consecutive numbers and a colon. Read the [matching rules and limits](display.md#read-and-resolve-references). Failures, running commands, binary data, standalone JSON and JSON Lines, existing markers and excluded commands pass through. Lossy binary preview stays off. Omission markers from an already clipped command stay visible. Use `# token-use-harness:raw` on the original command for literal output.
 
 ## Recover a result
 
-In a later Code Mode cell, `text(tuh.recall(2))` retrieves the original output supplied to the helper. Use `text(tuh.view(1))` for the earlier displayed body or `text(tuh.recall(2).split("\n").slice(48,54))` to retrieve only the relevant rows. These operations never rerun the command. They cannot recover upstream omissions. `tuh.clear()` clears the helper's history.
+In a later Code Mode cell, `text(tuh.recall(2))` retrieves the original output supplied to the helper. Use `text(tuh.view(1))` for the earlier displayed body or `text(tuh.recall(2).split("\n").slice(48,54))` to retrieve only the relevant rows. These operations never rerun the command. They cannot recover upstream omissions. `text(tuh.rows(1, 49, 54))` expands local numeric and phrase definitions for displayed rows 49 through 54 of read 1. It refuses a range containing another marker. `tuh.clear()` clears the helper's history.
 
-The native session store holds up to 256 accepted reads and 1,572,864 UTF-16 units of result text, including abbreviated bodies. It may survive model context compaction. The model can lose sight of earlier rows even while recall remains available. A new host or session starts empty. Eviction and clearing make old results unavailable. Avoid storing sensitive output. Use the raw bypass before execution or start ordinary Codex for that work.
+The native session store holds up to 320 accepted reads and 2,359,296 UTF-16 units of result text, including abbreviated bodies. It may survive model context compaction. The model can lose sight of earlier rows even while recall remains available. A new host or session starts empty. Eviction and clearing make old results unavailable. Avoid storing sensitive output. Use the raw bypass before execution or start ordinary Codex for that work.
 
 ## Local transport
 

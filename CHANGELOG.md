@@ -1,5 +1,13 @@
 # Release history
 
+## [0.11.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.11.0)
+
+- Recognize data samples followed by plain text or code while preserving standalone JSON and JSON Lines.
+- Group numeric rows with exact spelling, try repeated phrases with two or more copies, and choose the smaller estimated display before printing.
+- Use shorter Code Mode citations and retrieve expanded rows with `tuh.rows(id, first, last)`. Review the [new marker syntax](docs/display.md#read-and-resolve-references) before using a custom decoder.
+- Retain up to 320 reads and 2,359,296 UTF-16 code units per scope. Python hooks, command arguments and existing exclusions are unchanged.
+- Save 51,924 additional displayed tokens (4.62%) over v0.10.0 on an [847-command Codex replay](docs/benchmark.md).
+
 ## [0.10.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.10.0)
 
 - Keep more eligible Code Mode reads in the session, up to 256 reads and 1,572,864 UTF-16 units of raw and rendered text together. Index only candidate rows from the current display.
