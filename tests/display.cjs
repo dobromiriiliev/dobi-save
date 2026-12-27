@@ -265,7 +265,8 @@ for (const sep of ["\t", " ", ":", "-"]) {
   assert(shown.includes(" 1002" + sep + "WARNING changed\r\n"));
   assert.equal(expand(numbered, shown), list);
   numbered(cmd, result(list));
-  assert.match(shown, /\[\+?r1:/);
+  // The second read can cite both original spans including the numbers.
+  assert(shown.includes("[src1:1-52]\n 1002" + sep + "WARNING changed\r\n[src1:54-145]"));
   assert.equal(expand(numbered, shown), list);
   assert.equal(numbered.recall(2), list);
 }

@@ -20,7 +20,7 @@ python3 scripts/build_zipapp.py
 python3 dist/dobi-save.pyz demo
 ```
 
-For the optional Code Mode helper, also run `node tests/display.cjs` with a modern Node runtime. The tests create temporary profiles. No accounts or model calls are needed. For manual setup tests, point `CODEX_HOME` and `CLAUDE_CONFIG_DIR` to two separate absolute scratch directories. Use `install --dry-run` before making changes.
+For the optional Code Mode helper, also run `for f in tests/*.cjs; do node "$f" || exit 1; done` with a modern Node runtime. The tests create temporary profiles. No accounts or model calls are needed. For manual setup tests, point `CODEX_HOME` and `CLAUDE_CONFIG_DIR` to two separate absolute scratch directories. Use `install --dry-run` before making changes.
 
 ## What to check
 

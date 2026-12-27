@@ -1,5 +1,11 @@
 # Release history
 
+## [0.14.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.14.0)
+
+- Match shifted spans, share repeating log fields and compare numbered listings with their original rows in [Codex Code Mode](docs/display.md).
+- Recover selected evidence using [session search](docs/memory.md). Add offline [Python retrieval](docs/retrieve.md), [paragraph selection](docs/focus.md) and [budget evaluation](docs/budget.md). The Python hooks and raw mode are unchanged.
+- Save 6,871 additional displayed tokens (0.48%) over v0.13.0 in the [1,339-command replay](docs/benchmark.md). See the [research notes](docs/research.md) for the scope of each technique.
+
 ## [0.13.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.13.0)
 
 - Rename Token Use Harness to Dobi Save. The `dobi-save` command and `dobi-save.pyz` download use existing profiles. The previous command and download name remain available.

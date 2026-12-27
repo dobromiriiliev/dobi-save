@@ -43,6 +43,8 @@ The CLI client connects to a private local app-server. Some local-only CLI optio
 
 Both methods read saved exclusions from the Codex profile. An explicit `--no-session-reuse` or `--no-code-mode` disables display reuse on the next start. Restart after changing preferences. If you use the optional [hooks](install.md), update them separately and review any new commands. Since v0.9.0 the active adapter retains the classic filters for repeated blocks, number ranges, paths and excerpts. It defers phrase substitution for small nested results until the display can compare complete rows. This applies within 65,536 UTF-8 bytes and 8,192 rows. When JavaScript parses a result or displays only a slice, the helper leaves that display alone. Ordinary hooks keep their existing phrase filter. Older hooks may match first. The helper skips output already containing `[tuh:`. Claude Code continues using its normal hook.
 
+See [search and bounded evidence recovery](memory.md) for the optional `tuh.search` and `tuh.evidence` methods.
+
 ## What changes
 
 [Codex hooks for Code Mode](https://learn.chatgpt.com/docs/hooks#tool-calls-from-code-mode) see nested calls. Both integrations also reach the final display through the [app-server host option](https://github.com/openai/codex/blob/main/codex-rs/app-server/src/code_mode_host.rs). The CLI launcher enables Code Mode. The desktop adapter follows app settings. Each prepends the reviewed helper to each supported cell before the bundled host runs it. This adds local processing time and shifts source line numbers in some JavaScript errors. The prelude is outside the model prompt.

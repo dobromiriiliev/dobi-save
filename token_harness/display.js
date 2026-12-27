@@ -29,7 +29,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const keep = rows.map(protectedRow);
     const windows = [];
     const width = narrow ? 144 : 768;
-    // Limit both discovery and replacement work on large or adversarial logs.
+    // Include stable fields following a variable path or pipe-delimited ID.
+    // Bound extra starts separately so deep paths can't monopolize discovery.
+    let fields = 768;
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
       if (keep[i]) continue;
@@ -37,45 +39,73 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         if (line.length - index < 9 || windows.length === 8192) break;
         windows.push(line.slice(index, index + width));
       }
+      if (fields) {
+        for (const {index} of line.matchAll(/(?<=[|/\\])(?=\S)/g)) {
+          if (line.length - index < 9 || windows.length === 8192) break;
+          windows.push(line.slice(index, index + width));
+          if (--fields === 0) break;
+        }
+      }
     }
     windows.sort();
-    const votes = new Map();
-    for (let i = 1; i < windows.length; i++) {
-      const a = windows[i-1], b = windows[i];
-      if (a.slice(0,9) !== b.slice(0,9)) continue;
-      let n = 9;
-      while (n < a.length && a[n] === b[n]) n++;
-      let key = a.slice(0,n);
-      if (n < a.length || n < b.length || n === width) {
-        key = key.replace(/[\p{L}\p{N}_]+$/u, "");
+    // All windows sharing a prefix are contiguous. Close each prefix at
+    // the end of its interval, counting duplicates AND longer variants.
+    const votes = new Map(), stack = [];
+    for (let i = 1; i <= windows.length; i++) {
+      const a = windows[i-1], b = windows[i] || "";
+      let n = 0;
+      if (a === b) n = a.length;
+      else while (n < a.length && a[n] === b[n]) n++;
+      let first = i - 1;
+      while (stack.length && stack[stack.length-1].n > n) {
+        const entry = stack.pop();
+        first = entry.first;
+        let key = a.slice(0,entry.n);
+        if (entry.trim) key = key.replace(/[\p{L}\p{N}_]+$/u, "");
+        key = key.trimEnd();
+        if (key.length < 9 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
+        votes.set(key, Math.max(votes.get(key) || 0, i - first));
       }
-      key = key.trimEnd();
-      if (key.length < 9 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
-      votes.set(key, (votes.get(key) || 0) + 1);
+      if (n >= 9 && (!stack.length || stack[stack.length-1].n < n)) {
+        stack.push({n, first, trim: n === width || a !== b});
+      }
     }
 
-    const gain = ([key, count]) => narrow ? (key.length - 3) * count : (pieces(key) - 3) * count * 4 + key.length * count;
-    const top = [...votes].map(pair => [...pair, gain(pair)])
-      .sort((a, b) => b[2] - a[2]).slice(0, 96);
+    const label = (name, key) => "[tuh:literal " + name + " = " + key + "]\n";
+    const choices = [];
+    const aliasCost = pieces("@A") + 1, headerCost = pieces(label("@A", ""));
+    for (const [key, count] of votes) {
+      // Reserve one extra piece per alias for splitting a boundary word.
+      const cost = pieces(key);
+      const perCopy = cost - aliasCost;
+      const overhead = cost + headerCost;
+      const net = perCopy * count - overhead;
+      const units = (key.length - 2) * count - label("@A", key).length;
+      if (net > 0 && units >= 18) {
+        choices.push({key, perCopy, overhead, gain: narrow ? units : 4 * net + units});
+      }
+    }
+    const top = choices.sort((a,b) => b.gain - a.gain).slice(0,96);
     const defs = new Map();
     let header = "";
-    for (const [key, count] of top) {
-      const parts = pieces(key);
-      if ((parts - 3) * count < 9) continue;
+    for (const {key, perCopy, overhead} of top) {
       const name = "@" + "ABCDEFGH"[defs.size];
-      const label = "[tuh:literal " + name + " = " + key + "]\n";
+      const definition = label(name, key);
+      // Recount disjoint matches after earlier substitutions. Never nest
+      // definitions, nor commit a candidate that no longer pays for itself.
+      const edits = [];
       let copies = 0;
-      const changed = rows.map((line,i) => {
-        if (keep[i] || !line.includes(key)) return line;
-        const chunks = line.split(key);
+      for (let i = 0; i < rows.length; i++) {
+        if (keep[i] || !rows[i].includes(key)) continue;
+        const chunks = rows[i].split(key);
         copies += chunks.length - 1;
-        return chunks.join(name);
-      });
-      if (copies < 2 || (parts - 3) * (copies - 1) < 9 ||
-          (key.length - name.length) * copies - label.length < 18) continue;
+        edits.push([i, chunks.join(name)]);
+      }
+      if (copies < 2 || perCopy * copies <= overhead ||
+          (key.length - name.length) * copies - definition.length < 18) continue;
       defs.set(name, key);
-      header += label;
-      for (let i = 0; i < rows.length; i++) rows[i] = changed[i];
+      header += definition;
+      for (const [i,line] of edits) rows[i] = line;
       if (defs.size === 8) break;
     }
     if (!header) return body;
@@ -84,7 +114,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (out.replace(/@[A-H]/g, name => defs.get(name)) !== body) return body;
     const result = header + out;
     // Long candidates can crowd out a shorter, more frequent phrase.
-    if (!narrow && defs.size >= 2) return prefer(result, factor(body, raw, true));
+    if (!narrow && defs.size >= 2 && [...defs.values()].some(key => key.length >= 144)) {
+      return prefer(result, factor(body, raw, true));
+    }
     return result;
   }
 
@@ -215,38 +247,96 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // A slice cites a contiguous part of one earlier plain row. Keep the
   // changed text inline. Limit both candidates and compared characters.
   function slices(lines) {
-    const wanted = new Map();
+    const wanted = new Map(), interior = new Map();
     const eligible = line => line.length >= 32 && !protectedRow(line) && !alias.test(line);
     function keys(line) {
       return [line.trimStart().slice(0,24), line.trimEnd().slice(-24)];
     }
-    for (const line of lines) {
-      if (eligible(line)) for (const k of keys(line)) if (k.length === 24) wanted.set(k, []);
-    }
-    let budget = 480000;
-    function save(id, row, j, expanded, source) {
-      if (!wanted.size || row.length < 32 || expanded?.has(j)) return;
-      for (const key of keys(row)) {
-        const list = wanted.get(key);
-        if (list && list.length < 24 && eligible(row)) list.push({id, row, j, source});
+
+    // Winnow Gear-style hashes of 16 UTF-16 units. Shifting twice per
+    // unit forgets the preceding text after 16 steps. Select the rightmost
+    // minimum per 16-hash window, even when offsets differ between reads.
+    const ring = new Uint32Array(16);
+    function anchors(line, visit) {
+      let hash = 0, at = -1, min;
+      for (let i = 0; i < line.length; i++) {
+        hash = ((hash << 2) + Math.imul(line.charCodeAt(i), 0x9e3779b1)) >>> 0;
+        ring[i & 15] = hash;
+        if (i < 30) continue;
+        if (at <= i - 16) {
+          min = hash;
+          at = i;
+          for (let j = i-1; j > i-16; j--) {
+            if (ring[j & 15] < min) { min = ring[j & 15]; at = j; }
+          }
+        } else if (hash <= min) {
+          min = hash;
+          at = i;
+        } else continue;
+        if (visit(min, at-15) === false) break;
       }
     }
-    function shorten(line) {
-      if (!wanted.size || !eligible(line) || budget <= 0) return line;
-      const tags = keys(line);
-      let best = null;
-      for (const [side, key] of tags.entries()) {
-        for (const {id, row, j, source} of wanted.get(key) || []) {
-          let a = side ? line.trimEnd().length : line.length - line.trimStart().length;
-          let b = side ? row.trimEnd().length : row.length - row.trimStart().length;
-          let n = 0;
-          while (a && b && --budget > 0 && line[a-1] === row[b-1]) { a--; b--; }
-          while (a+n < line.length && b+n < row.length && --budget > 0 && line[a+n] === row[b+n]) n++;
-          if (n < 32 || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
-              /[\uD800-\uDBFF]/.test(line[a+n-1])) continue;
-          if (pieces(line.slice(a,a+n)) < 15) continue;
-          best = {a, n, label: (source ? "[src" : "[r") + id + ":" + (j+1) + "@" + (b+1) + "-" + (b+n) + "]"};
+    for (const line of lines) {
+      if (!eligible(line)) continue;
+      for (const k of keys(line)) if (k.length === 24) wanted.set(k, []);
+      if (interior.size < 8192) anchors(line, hash => {
+        if (!interior.has(hash)) interior.set(hash, []);
+        return interior.size < 8192;
+      });
+    }
+    // Separate limits keep noisy or repetitive interiors from starving
+    // the prefix/suffix and whole-row paths. Prefer recent history.
+    let scan = 196608, slots = 8192;
+    const edges = {left:480000}, shifted = {left:240000};
+    function save(id, row, j, expanded, source) {
+      if (!wanted.size || row.length < 32 || expanded?.has(j)) return;
+      const index = slots && row.length <= scan;
+      const lists = keys(row).map(k => wanted.get(k));
+      if (!index && !lists.some(Boolean)) return;
+      if (!eligible(row)) return;
+      const hit = {id, row, j, source};
+      for (const list of lists) if (list && list.length < 24) list.push(hit);
+      if (!index) return;
+      scan -= row.length;
+      anchors(row, (hash, b) => {
+        const list = interior.get(hash);
+        if (list && list.length < 4 && list[list.length-1]?.hit !== hit) {
+          list.push({hit, b});
+          return --slots > 0;
         }
+      });
+    }
+    function shorten(line) {
+      if (!wanted.size || !eligible(line)) return line;
+      let best = null;
+      function consider({id, row, j, source}, a, b, budget, n = 0) {
+        // Hashes only propose offsets. Check the seed and both extensions
+        // literally, never following another citation or splitting a pair.
+        if (n && ((budget.left -= n) < 0 || line.slice(a,a+n) !== row.slice(b,b+n))) return;
+        while (a && b && --budget.left > 0 && line[a-1] === row[b-1]) { a--; b--; n++; }
+        while (a+n < line.length && b+n < row.length && --budget.left > 0 && line[a+n] === row[b+n]) n++;
+        if (/[\uDC00-\uDFFF]/.test(line[a])) { a++; b++; n--; }
+        if (/[\uD800-\uDBFF]/.test(line[a+n-1])) n--;
+        if (n < 32 || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
+            /[\uD800-\uDBFF]/.test(line[a+n-1]) || pieces(line.slice(a,a+n)) < 15) return;
+        best = {a, n, label: (source ? "[src" : "[r") + id + ":" + (j+1) + "@" + (b+1) + "-" + (b+n) + "]"};
+      }
+      if (edges.left > 0) for (const [side, key] of keys(line).entries()) {
+        for (const hit of wanted.get(key) || []) {
+          const a = side ? line.trimEnd().length : line.length - line.trimStart().length;
+          const b = side ? hit.row.trimEnd().length : hit.row.length - hit.row.trimStart().length;
+          consider(hit, a, b, edges);
+        }
+      }
+      if (!best && slots < 8192 && shifted.left > 0) {
+        let tries = 24;
+        anchors(line, (hash, a) => {
+          if (best && a >= best.a && a+16 <= best.a+best.n) return;
+          for (const {hit,b} of interior.get(hash) || []) {
+            consider(hit, a, b, shifted, 16);
+            if (--tries <= 0 || shifted.left <= 0) return false;
+          }
+        });
       }
       if (!best) return line;
       return line.slice(0,best.a) + best.label + line.slice(best.a + best.n);
@@ -470,16 +560,23 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (binary) {
       shorter = preview(lines, id);
     } else {
-      const [whole, sliced] = abbreviate(packNumbers(lines), history);
-      shorter = layout(sliced, raw);
-      if (whole !== sliced) shorter = prefer(shorter, layout(whole, raw));
+      // Number packing changes row keys. A literal listing can recover
+      // longer spans directly from a previous original, with fewer markers.
+      const packed = packNumbers(lines);
+      function best(rows) {
+        const [whole, sliced] = abbreviate(rows, history);
+        const a = layout(sliced, raw);
+        return whole === sliced ? a : prefer(a, layout(whole, raw));
+      }
+      shorter = best(packed);
+      if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
     }
     const view = shorter.length + 30 < raw.length &&
       (binary || pieces(shorter) + 9 < pieces(raw)) ? shorter : null;
     if (binary && !view) return raw;
     if (!view && raw.length < 512) return raw;
     reads.push({ id, raw, view, binary });
-    store(key, { next: id + 1, reads });
+    store(key, { next: id + 1, reads, snapshot: snapshotId() });
     return "[tuh:read " + id + "]\n" + (view || raw);
   }
 
@@ -521,6 +618,74 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   show.rows = (id, first, last = first) => range(id, first, last, false);
   show.source = (id, first, last = first) => range(id, first, last, true);
   show.clear = () => store(key, null);
+  // IDs restart after clear. Bind portable search hits to this particular
+  // history revision as well. This is a freshness tag, not an access token.
+  function snapshotId() {
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  }
+  function bounded(value, min, max) {
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+      throw new RangeError("Invalid evidence range or budget");
+    }
+  }
+  function searchable(read) {
+    return !read.binary && !read.raw.startsWith("Warning: truncated output") &&
+      !/…[0-9]+ tokens truncated…/.test(read.raw);
+  }
+
+  // Search raw rows only. The existing history cap bounds total scan work.
+  // Stop at the first over-budget match to avoid silently preferring older facts.
+  show.search = (needle, {id, limit = 8, budget = 2048} = {}) => {
+    if (typeof needle !== "string" || !needle.length || needle.length > 1024 ||
+        /[\r\n\0]/.test(needle)) throw new TypeError("Expected a single-line literal");
+    bounded(limit, 1, 64);
+    bounded(budget, 1, 65536);
+    const saved = load(key) || initial();
+    const reads = id === undefined ? saved.reads : saved.reads.filter(r => r.id === id);
+    if (id !== undefined && !reads.length) throw new RangeError("Read unavailable or evicted");
+    const result = {latest: saved.next - 1, hits: [], omitted: false, excluded: 0,
+      evicted: (saved.reads[0]?.id || 1) > 1};
+    for (let i = reads.length - 1; i >= 0; --i) {
+      const read = reads[i];
+      if (!searchable(read)) { ++result.excluded; continue; }
+      if (!read.raw.includes(needle)) continue;
+      const rows = read.raw.split("\n");
+      for (let j = 0; j < rows.length; ++j) {
+        const text = rows[j];
+        if (!text.includes(needle)) continue;
+        if (result.hits.length === limit || text.length > budget) {
+          result.omitted = true;
+          return result;
+        }
+        if (!saved.snapshot) { // Upgrade a retained v2 history on its first match.
+          saved.snapshot = snapshotId();
+          store(key, saved);
+        }
+        result.hits.push({id: read.id, row: j + 1, text, snapshot: saved.snapshot});
+        budget -= text.length;
+      }
+    }
+    return result;
+  };
+
+  // Never expand a reference against a changed history, even after ID reuse.
+  show.evidence = (hit, {before = 0, after = 0, budget = 4096} = {}) => {
+    bounded(before, 0, 64);
+    bounded(after, 0, 64);
+    bounded(budget, 1, 65536);
+    const saved = load(key);
+    if (!saved?.snapshot || saved.snapshot !== hit?.snapshot) {
+      throw new RangeError("Stale evidence, search again");
+    }
+    const read = saved.reads.find(r => r.id === hit.id);
+    if (!read || !searchable(read)) throw new RangeError("Read unavailable or evicted");
+    const rows = read.raw.split("\n");
+    bounded(hit.row, 1, rows.length);
+    if (rows[hit.row - 1] !== hit.text) throw new RangeError("Evidence mismatch");
+    const span = rows.slice(Math.max(0, hit.row - 1 - before), hit.row + after).join("\n");
+    if (span.length > budget) throw new RangeError("Evidence exceeds budget");
+    return span;
+  };
   // Same one-based inclusive convention as rows, using JS string offsets.
   function slice(line, first, last) {
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||

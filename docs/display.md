@@ -53,6 +53,10 @@ In v0.12.0, `[r4:6-23]` replaces the v0.11.0 form `[tuh:r4:6-23]`. A single row 
 
 For a partially changed line, `[r4:6@2-53]` copies units 2–53 from row 6 of displayed read 4. Keep the text on either side. The offsets are inclusive and start at one. They count UTF-16 code units, as in JavaScript. Use `text(tuh.slice(4, 6, 2, 53))` in automatic mode or `show.slice(4, 6, 2, 53)` in the manual helper. Slices require a direct source and at least 32 matching units and 15 estimated groups. They cannot split surrogate pairs, hide diagnostic rows or traverse references. The matcher considers up to 24 sources per 24-unit prefix or suffix and budgets 480,000 character comparisons. A result containing existing citation syntax passes through.
 
+If neither edge supplies a useful span, v0.14.0 also checks for shifted text. It fingerprints 16-unit substrings and keeps the rightmost minimum over each 16-hash window. It inspects at most 196,608 candidate history units for the interior index and stores up to 8,192 positions. Each proposed seed and both extensions are checked against the original characters. The extra comparison budget is 240,000 units. A hash collision cannot authorize a citation. Limits can cause missed matches.
+
+For numbered listings the adapter compares matching complete original rows against matching the number-stripped bodies. Use [session search](memory.md) to retrieve selected evidence without printing a full read.
+
 ### Original and displayed offsets
 
 In v0.13.0 a previous read can supply a match directly from its original text. If read 4 showed an earlier reference in place of its first ten lines, line 6 in the original can differ from line 6 in the display. Use the marker to choose the right lookup.
@@ -111,6 +115,8 @@ A gap, inconsistent padding, a delimiter change or a protected diagnostic ends a
 ## Local phrase definitions
 
 After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal @A = packages/core/src/worker/]` defines `@A` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. Only `+r` citations can use earlier aliased rows. The helper always skips the definitions themselves. It leaves common diagnostic rows, references and truncation markers alone.
+
+The dictionary can also start at path and pipe delimiters. Shared prefixes count across variants. The encoder recounts nonoverlapping uses after each earlier substitution and deducts the cost of the definition and all aliases. Exact expansion must reproduce the input to the dictionary.
 
 The helper compares at most 8,192 windows of up to 768 units, tries at most 96 phrases per pass and accepts up to eight definitions. If at least two slots fill, it also tries a 144-unit window and keeps the lower estimated cost. Each phrase needs at least nine units and two occurrences and must pass size, density and exact reconstruction checks. Existing alias syntax disables substitution. The automatic mode keeps lossy binary previews off.
 
