@@ -1,5 +1,12 @@
 # Release history
 
+## [0.6.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.6.0)
+
+- Expand the optional [Codex Code Mode adapter](docs/install.md#supported-code-mode-lookups) to cover numbered source, print-only ranges, counts and selected read pipelines.
+- Validate all stages before rewriting a lookup. Recognize limited path patterns, directory changes, literal thread settings and lists of reads. Leave unknown stages untouched.
+- Test the new forms and failure cases on Bash and zsh, including raw output, exclusions, exit status, stderr and both pipefail settings.
+- Run `install codex` to upgrade an existing adapter and review the changed pre-hook. The output filter, post-hooks and Claude Code integration are unchanged from v0.5.0.
+
 ## [0.5.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.5.0)
 
 - Preserve the text of numbered lines while recording contiguous ranges, padding and separators.

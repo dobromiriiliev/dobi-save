@@ -9,10 +9,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.5.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.6.0 token-use-harness install
 ```
 
-**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.5.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.6.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 token-use-harness.pyz install --dry-run
@@ -52,11 +52,30 @@ Start a new session. In `/hooks`, review both user Bash entries. The new `PreToo
 
 - The adapter recognizes nested shell IDs of the form `exec-<UUID>` observed in Codex CLI 0.180.0-alpha.5.1. Unknown IDs, direct shell calls and other tools pass through this hook. Client formats can change.
 - For selected reads, it returns [a PreToolUse input rewrite](https://learn.chatgpt.com/docs/hooks#pretooluse) with `permissionDecision: "allow"`. Codex executes the read group once, piping its stdout to an isolated Python filter. The outer pipeline propagates failures. The read group retains the original pipefail setting. Stderr stays separate from the filter and may arrive ahead of buffered stdout. Review the rewritten command and any other pre-hooks before opting in.
-- The adapter accepts a limited grammar for `cat`, `head`, `tail`, `ls`, `rg`, `grep`, `egrep` and `fgrep`. It accepts up to 16 semicolon-separated reads, limited quoted paths under `$HOME`, a single optional home-relative path binding and numeric `head` or `tail` pipelines. Redirects, command substitutions, multiline scripts, arbitrary pipelines and unrecognized forms stay outside the adapter. Use normal shell security controls regardless of the syntax check.
+- The adapter validates the [entire command list](#supported-code-mode-lookups) before accepting a rewrite. Unknown syntax anywhere leaves the entire command untouched. Use normal shell security controls. This check assumes trusted shell configuration, directory hooks, commands and executable search paths.
 - The same text filters and command exclusions apply. The pipe bypasses the ordinary plain-text lookup rule so a result is packed once. Non-UTF-8, streams above 2 MiB and streams still open after the half-second collection window pass through. Every Bash event incurs a pre-hook process startup. Each selected lookup starts an additional filter. Piping may change terminal-sensitive formatting.
 - **For exact text or code that parses output**, append `# token-use-harness:raw` to the lookup before running it. The adapter cannot inspect the JavaScript consumer. Leave the option off if scripts depend on exact shell output without a raw marker. It does not turn Code Mode on in Codex.
 
 Run `python3 token-use-harness.pyz install codex --no-code-mode` to remove only the adapter. Ordinary reinstalls preserve the selection and exclusion list. Use a v0.4.0 or later installer for profiles with this option.
+
+### Supported Code Mode lookups
+
+The optional adapter can filter the first five examples. The last one opts out. A short or nonrepetitive result still passes through unchanged.
+
+| Read | Example |
+| --- | --- |
+| Show numbered excerpts | `nl -ba main.py \| sed -n '1,80p;150,180p'` |
+| Print a range directly | `sed -n '120,$p' main.py` |
+| Inspect a directory | `cd src && cat main.py; wc -l tests/*.py` |
+| Count duplicate lines | `cat logs/{one,two} \| sort \| uniq -c` |
+| Read a bounded search result | `rg -n 'retry' src \| head -n 40` |
+| Request exact output | `nl -ba main.py \| sed -n '1,80p' # token-use-harness:raw` |
+
+- **Commands.** The adapter recognizes selected forms of `cat`, `head`, `tail`, `ls`, `rg`, `grep`, `egrep`, `fgrep`, `wc`, `nl` and `sed`. The only accepted `sed` program is `-n` with up to 32 print addresses or ranges. File edits, additional options, script files and other operations are excluded.
+- **Lists.** Use up to 16 stages total, including pipeline stages. Separate complete reads with a semicolon, `&&` or a newline. Each pipeline can have up to three filters. Supported forms include numeric `head` and `tail`, print-only `sed`, simple grep patterns, numbering, counting, plain `sort` and `uniq` with optional `-c`. The filter sees the final stdout of the group. Intermediate programs receive the original bytes.
+- **Paths.** The adapter accepts literal paths, limited double-quoted paths under `$HOME` and `$PWD`, and one optional home-relative path binding. Some reads allow one wildcard component below a fixed directory or 2–16 literal siblings in braces. Bare globs, recursive globs, brace ranges and shell substitutions pass through without a rewrite.
+- **Setup.** A lookup can include a literal `cd`, `pwd`, `date` or `date -u`. Leading exports are limited to `PYTHONDONTWRITEBYTECODE=1` and positive, one-to-three-digit thread counts for OpenBLAS, MKL, OpenMP, NumExpr, BLIS, Rayon and Accelerate. General environment changes, sourced scripts, redirects, background jobs and unknown programs are excluded.
+- **Upgrade.** From v0.5.0, run `python3 token-use-harness.pyz install codex` to retain the existing Code Mode setting, guidance mode and exclusions. Review the changed pre-hook in a fresh session. The direct Codex and Claude Code post-hooks are unchanged.
 
 ## Coexist with an existing optimizer
 

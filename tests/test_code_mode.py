@@ -89,15 +89,15 @@ class CodeMode(unittest.TestCase):
             "tail -F app.log",
             "tail -fn 10 file",
             "cat file > out",
-            "cat file | sort",
-            "head file && ls",
+            "cat file | sort -o result",
+            "head file && rm file",
             "ls || echo ok",
             "grep $(pwd) file",
             "cat `pwd`",
             'cat "$unbound"',
             "ls *.log",
             "rg x; touch data",
-            "rg x\nls",
+            "rg x\nls; exit",
             "cat 'x'ls",
             "cat path)",
             "ls; ls;",
@@ -109,6 +109,87 @@ class CodeMode(unittest.TestCase):
             "ls " + "x" * 8200,
         ):
             self.assertIsNone(code_mode.handle(event(cmd)), cmd)
+
+    def test_complete_lookup_lists(self):
+        for cmd in (
+            "cat file | sort",
+            "head file && ls",
+            "rg x\nls",
+            "cd 'build log' && nl -ba -v0 src | sed -n '1,24p; 91,$p'",
+            "cat -n src | sed -n '12p;28,30p' | head -n 10",
+            "nl -v4 -ba src | tail -n +2 | head -c 4096",
+            "wc -l logs/*.txt; ls src/*/main.py | wc -l",
+            "cat src/{main.py,util.py} | sort | uniq -c",
+            "ls dir | grep -i 'one\\|two' | head -15",
+            'pwd; cd "$PWD/logs"; sed -n 12p app.log; date -u',
+            "export OMP_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1; cat a\ncat b",
+            "sed -n '1,20p' a b | cat -n",
+        ):
+            with self.subTest(cmd=cmd):
+                updated = self.rewrite(cmd)
+                self.assertIn(cmd, updated)
+                self.assertIsNone(code_mode.handle(event(updated)))
+
+    def test_reject_entire_list_on_unrecognized_stage(self):
+        for bad in (
+            "sed -i '1p' file",
+            "sed -n '1e id' file",
+            "sed -n '1p;w out' file",
+            "sed -n '1p' -e x file",
+            "sed -n '1p' file '-f' rules",
+            "sed -n '1p' -i file",
+            "sed -n '1p'",
+            "sed -n '1,4p' file >out",
+            "nl -ba file | sed -n '1p;1r next'",
+            "nl -ba file | sed -n 1p extra",
+            "nl -ba file | sed -n '1p' | sort -o out",
+            "cat f | uniq in out",
+            "cat f | grep -f patterns",
+            "cat f | tail -f",
+            "cat f | xargs ls",
+            "cat f | grep ok | sort | uniq | head -1",
+            "cat f |& head -1",
+            "cat f || ls",
+            "ls & cat f",
+            "ls\\\ncat f",
+            "cd $(pwd) && cat f",
+            "cd dir/*; ls",
+            "cd -; ls",
+            "cd dir",
+            "export PATH=/tmp; ls",
+            "export PYTHONPATH=/tmp; cat f",
+            "export OMP_NUM_THREADS=2 ENV=x; cat f",
+            "export OMP_NUM_THREADS=2",
+            "export OMP_NUM_THREADS=$(id); ls",
+            "source profile; cat f",
+            "date -s now; ls",
+            "date 01010000; cat f",
+            "pwd",
+            "date",
+            "ls dir/**/f",
+            "cat dir/{1..99999}",
+            "cat dir/{a,b}{c,d}",
+            "cat dir/*(e:touch:)",
+            "cat --*/f",
+            "cat dir/*/*.log",
+            "cat file | grep dir/*.log",
+            "rg -z pattern",
+            "rg --hostname-bin=id x",
+            "rg --pre=foo x",
+            "grep x 'file'\\;echo bad",
+            "set -e; cat f",
+        ):
+            with self.subTest(cmd=bad):
+                self.assertIsNone(code_mode.handle(event(bad)))
+                if bad not in ("pwd", "date"):
+                    self.assertIsNone(code_mode.handle(event("nl -ba file\n" + bad)))
+
+    def test_new_lookups_respect_skips_and_raw(self):
+        skips = ("log-slicer", "other-filter", "shorten")
+        for token in (*skips, "# token-use-harness:raw"):
+            cmd = "cd logs && nl -ba file | sed -n '1,24p'; cat " + token
+            self.assertIsNone(code_mode.handle(event(cmd), skips))
+        self.assertIsNone(code_mode.handle(event("nl -ba x | sed -n 1p"), ["sed"]))
 
     def test_standalone_filter_roundtrip(self):
         for data, expected in [
@@ -144,6 +225,14 @@ class CodeMode(unittest.TestCase):
             for command in (
                 "cat fixture.log",
                 "cat fixture.log missing.log",
+                "cd . && nl -ba fixture.log | sed -n '1,360p;361p'",
+                "sed -n '1,$p' fixture.log",
+                "cd missing && nl -ba fixture.log | sed -n 1p",
+                "nl -ba missing | sed -n '1,20p'",
+                "export OMP_NUM_THREADS=2; cat ./fixture.*\nwc -l fixture.log",
+                "cat ./{fixture.log,fixture.log} | sort | uniq -c",
+                "cat fixture.log | grep -i 'poll' | tail -n +2",
+                "cd .; sed -n '1,360p' fixture.log; grep absent fixture.log",
                 "grep absent fixture.log",
                 "cat missing.log | head -n 10",
                 "cat fixture.log | tail -500",

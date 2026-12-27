@@ -10,13 +10,127 @@ from pathlib import Path
 LIMIT = 2 * 1024 * 1024
 NESTED = re.compile(r"exec-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 TOOLS = {"cat", "head", "tail", "ls", "rg", "grep", "egrep", "fgrep"}
-# A small grammar for literal lookups. Do not use shlex.split to validate shell
-# programs: stripping quotes can turn syntax into apparently harmless words.
-WORD = re.compile(r"""[A-Za-z0-9_./:@%+=,-]+|'[^']*'|"[^"$\x60\\]*" """, re.X)
+# Recognize syntax before unquoting. Never reassemble or evaluate shell words.
+NAME = re.compile(r"[a-z]+")
+WORD = re.compile(
+    r"""[A-Za-z0-9_./:@%+,-][A-Za-z0-9_./:@%+=,*{}-]*|'[^'\n]*'|"[^"$\x60\\\n]*" """,
+    re.X,
+)
+# A fixed directory keeps expansions from producing option words. Permit
+# a single wildcard component OR a bounded list of literal sibling names.
+PATTERN = re.compile(
+    r"(?:/|[a-zA-Z0-9_.][a-zA-Z0-9_.-]*/)(?:[a-zA-Z0-9_.-]+/)*"
+    r"(?:[a-zA-Z0-9_.-]*\*[a-zA-Z0-9_.*-]*(?:/[a-zA-Z0-9_./-]+)?|"
+    r"[a-zA-Z0-9_.-]*\{[a-zA-Z0-9_.-]+(?:,[a-zA-Z0-9_.-]+){1,15}\})"
+)
 PATH_ARG = re.compile(r'"\$([A-Za-z_][A-Za-z_0-9]*)(/[A-Za-z0-9_./ @%+=,-]*)?"')
-BIND = re.compile(r'([A-Za-z_][A-Za-z_0-9]*)=("\$HOME/[A-Za-z0-9_./ @%+=,-]+")')
-REDUCER = re.compile(r"(head|tail)[ \t]+(?:-n[ \t]+)?-?[0-9]+")
+BIND = re.compile(r'([A-Za-z_][A-Za-z_0-9]*)="\$HOME/[A-Za-z0-9_./ @%+=,-]+"')
 SPACE = re.compile(r"[ \t]*")
+SEPARATOR = re.compile(r";|&&|\n|\|")
+PRINT = re.compile(r"(?:[0-9]+(?:,(?:[0-9]+|\$))?|\$)p")
+THREAD_SETTING = re.compile(
+    r"(?:(?:OPENBLAS|MKL|OMP|NUMEXPR|BLIS|RAYON)_NUM_THREADS|VECLIB_MAXIMUM_THREADS)=[1-9][0-9]{0,2}"
+)
+
+
+def stage(text, pos, paths, piped):
+    """Read one complete simple command and its literal arguments."""
+    name = NAME.match(text, pos)
+    if not name:
+        return None
+    pos = name.end()
+    args = []
+    while pos < len(text) and text[pos] in " \t":
+        pos = SPACE.match(text, pos).end()
+        if pos == len(text) or SEPARATOR.match(text, pos):
+            break
+        var = PATH_ARG.match(text, pos)
+        if var and var[1] not in paths:
+            return None
+        word = var or WORD.match(text, pos)
+        if not word:
+            return None
+        arg = word[0]
+        if arg[0] in "\"'":
+            arg = arg[1:-1]
+        elif any(char in arg for char in "*{}"):
+            if (
+                piped
+                or name[0] not in TOOLS | {"wc", "nl"}
+                or "**" in arg
+                or ".." in arg
+                or not PATTERN.fullmatch(arg)
+            ):
+                return None
+        if arg == "-" or arg.startswith(("/dev/", "/proc/")):
+            return None
+        args.append(arg)
+        pos = word.end()
+    return name[0], args, pos
+
+
+def files(args):
+    # In particular, never accept more sed options after a print expression.
+    return bool(args) and all(arg and not arg.startswith("-") for arg in args)
+
+
+def read_stage(name, args, piped):
+    if name == "sed":
+        if len(args) < 2 or args[0] != "-n":
+            return False
+        ranges = args[1].split(";")
+        return (
+            len(ranges) <= 32
+            and all(PRINT.fullmatch(part.strip(" \t")) for part in ranges)
+            and (not args[2:] if piped else files(args[2:]))
+        )
+    if name in ("nl", "wc"):
+        flags = r"-ba|-bt|-v[0-9]+" if name == "nl" else r"-[clmw]+"
+        i = 0
+        while i < len(args) and re.fullmatch(flags, args[i]):
+            i += 1
+        return i == len(args) if piped else files(args[i:])
+    if piped:
+        if name in ("head", "tail"):
+            return bool(
+                (len(args) == 1 and re.fullmatch(r"(?:-[nc][+-]?|[-+])[0-9]+", args[0]))
+                or (
+                    len(args) == 2
+                    and args[0] in ("-n", "-c")
+                    and re.fullmatch(r"[+-]?[0-9]+", args[1])
+                )
+            )
+        if name in ("grep", "egrep", "fgrep"):
+            return bool(
+                args
+                and not args[-1].startswith("-")
+                and all(re.fullmatch(r"-[iEFvwnx]+", a) for a in args[:-1])
+            )
+        return (
+            (name == "cat" and args in ([], ["-n"]))
+            or (name == "sort" and not args)
+            or (name == "uniq" and args in ([], ["-c"]))
+        )
+    if name not in TOOLS or (not args and name != "ls"):
+        return False
+    for arg in args:
+        if arg.startswith(
+            (
+                "--pre",
+                "--json",
+                "--null",
+                "--hostname-bin",
+                "--follow",
+                "--retry",
+                "--search-zip",
+            )
+        ):
+            return False
+        if name == "tail" and re.match(r"^-[^-]*[fF]", arg):
+            return False
+        if name == "rg" and re.match(r"^-[^-]*z", arg):
+            return False
+    return True
 
 
 def eligible(command, skips):
@@ -26,13 +140,14 @@ def eligible(command, skips):
         re.findall(r"[\w.+-]+", command)
     ):
         return False
-    if any((ord(c) < 32 and c != "\t") or 0xD800 <= ord(c) <= 0xDFFF for c in command):
+    if any(
+        (ord(c) < 32 and c not in "\t\n") or 0xD800 <= ord(c) <= 0xDFFF for c in command
+    ):
         return False
-    # No escapes, command substitutions, redirects, globs or comments.
-    if any(c in command for c in "\\`<>#!") or "$(" in command:
+    if any(c in command for c in "\x60<>#!") or "$(" in command:
         return False
     text = command.strip(" \t")
-    paths = {"HOME"}
+    paths = {"HOME", "PWD"}
     pos = 0
     bound = BIND.match(text)
     if bound:
@@ -51,55 +166,51 @@ def eligible(command, skips):
             return False
         pos = SPACE.match(text, pos + 1).end()
 
+    # Validate every stage before requesting a rewrite. Setup commands cannot
+    # be piped, appear on their own or end a list. No arbitrary assignments.
+    reads = depth = 0
     for _ in range(16):
-        tool = WORD.match(text, pos)
-        if not tool or tool[0] not in TOOLS:
+        parsed = stage(text, pos, paths, depth > 0)
+        if not parsed:
             return False
-        pos = tool.end()
-        count = 0
-        while pos < len(text) and text[pos] in " \t":
-            pos = SPACE.match(text, pos).end()
-            if text[pos : pos + 1] in (";", "|"):
-                break
-            var = PATH_ARG.match(text, pos)
-            if var and var[1] not in paths:
+        name, args, pos = parsed
+        sep = SEPARATOR.match(text, pos)
+        op = sep[0] if sep else ""
+        if name in ("cd", "export", "pwd", "date"):
+            if depth or op == "|":
                 return False
-            word = var or WORD.match(text, pos)
-            if not word:
-                return False
-            arg = word[0].strip("'\"")
-            if (
-                arg.startswith(
-                    (
-                        "/dev/",
-                        "/proc/",
-                        "--pre",
-                        "--json",
-                        "--null",
-                        "--hostname-bin",
-                        "--follow",
-                        "--retry",
+            if name == "cd":
+                if (
+                    not op
+                    or len(args) != 1
+                    or not files(args)
+                    or args[0].startswith("+")
+                ):
+                    return False
+            elif name == "export":
+                if (
+                    reads
+                    or not op
+                    or not args
+                    or not all(
+                        THREAD_SETTING.fullmatch(arg)
+                        or arg == "PYTHONDONTWRITEBYTECODE=1"
+                        for arg in args
                     )
-                )
-                or arg == "-"
-            ):
+                ):
+                    return False
+            elif args and not (name == "date" and args == ["-u"]):
                 return False
-            if tool[0] == "tail" and re.match(r"^-[^-]*[fF]", arg):
+        else:
+            if not read_stage(name, args, depth > 0):
                 return False
-            count += 1
-            pos = word.end()
-        if not count and tool[0] != "ls":
+            reads += 1
+        if not sep:
+            return pos == len(text) and reads > 0
+        depth = depth + 1 if op == "|" else 0
+        if depth > 3:
             return False
-        if text[pos : pos + 1] == "|":
-            reducer = REDUCER.match(text, SPACE.match(text, pos + 1).end())
-            if not reducer:
-                return False
-            pos = SPACE.match(text, reducer.end()).end()
-        if pos == len(text):
-            return True
-        if text[pos] != ";":
-            return False
-        pos = SPACE.match(text, pos + 1).end()
+        pos = SPACE.match(text, sep.end()).end()
     return False
 
 

@@ -2,23 +2,23 @@
 
 **Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
 
-[Download v0.5.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Download v0.6.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 Python 3.10+ · Standard library only · No API keys · No telemetry · Works offline after download
 
-**New in v0.5.0** · The hook can now group consecutive line numbers into ranges, abbreviate recurring paths inside messages and refer back to an exact excerpt within a single result. [Read the marker guide](docs/markers.md) or [try all eight examples](#try-it-without-installing).
+**New in v0.6.0** · The optional Codex Code Mode adapter now handles numbered source reads, print-only `sed` ranges and selected pipelines. For example, `nl -ba src/main.py | sed -n '20,160p'` can now reach JavaScript with compact line ranges. [Check command coverage](docs/install.md#supported-code-mode-lookups) or [read the marker guide](docs/markers.md).
 
 ## Install
 
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.5.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.6.0 token-use-harness install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 token-use-harness.pyz install
@@ -26,14 +26,14 @@ python3 token-use-harness.pyz install
 
 **Using Codex Code Mode in Bash or zsh?** Add `--code-mode` to the install command. For an existing installation, run `python3 token-use-harness.pyz install codex --code-mode`. This enables automatic filtering inside supported nested lookups. It changes the text JavaScript receives, so use raw mode for parsing. [Compatibility and limits](docs/install.md#codex-code-mode)
 
-Open a new session after installing. When upgrading, review the changed Codex hooks again. Both reference the new filter version.
+Open a new session after installing. If you already use Code Mode on v0.5.0, rerun `install codex` and review the changed `PreToolUse` hook. The shared output filter is unchanged.
 
 | Client | Activation | What changes |
 | --- | --- | --- |
 | **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, optional Code Mode `PreToolUse` hook and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.5.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/SHA256SUMS)
 
 ### Already using a context tool?
 
