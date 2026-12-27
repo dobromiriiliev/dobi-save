@@ -1,45 +1,103 @@
 # Token Use Harness
 
-Automatically shorten repetitive shell results in **Codex** and **Claude Code**. A local hook folds repeated lines, long directory prefixes and test progress while keeping distinct messages in order. Brief instructions encourage focused searches and reuse of verified results.
+**Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
 
-Python 3.10+ · No runtime dependencies · No API keys or telemetry · [MIT](LICENSE)
+[Download v0.3.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.3.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
-## Install in both clients
+[![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-With [uv](https://docs.astral.sh/uv/) and Git, run this once.
+Python 3.10+ · Standard library only · No API keys · No telemetry · Works offline after download
+
+## Install
+
+**With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.2.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.3.0 token-use-harness install
 ```
 
-**Already have Python?** [Download the single-file installer](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.2.0/token-use-harness.pyz) and run `python3 token-use-harness.pyz install` from its folder. On Windows with the Python launcher, use `py -3` in place of `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.3.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
-The default updates both user profiles for all projects. Append `codex` or `claude` for just one. Append `--dry-run` to preview files, or `--hooks-only` to skip the short instruction block.
-
-1. **Codex** — Start a new session, open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks) and review the new Bash hook. Trust it to activate it.
-2. **Claude Code** — Start a new session and check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash entry under `PostToolUse`. Accept any client review prompt if you agree.
-
-After that, supported shell commands use the hook automatically. Replace `install` with `status` for a local self-test or `uninstall` to remove the integration. [Installation guide, examples and troubleshooting](docs/install.md) · [Release and checksum](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.2.0)
-
-## What changes
-
-Suppose a log repeats the same waiting message 300 times, then reports a failure. The model can see the following two lines instead of 301.
-
-```text
-[tuh:line x300] worker waiting for the next item
-failed item 17
+```sh
+python3 token-use-harness.pyz install
 ```
 
-The original file and command stay intact. Small or mostly unique results pass through. When Codex supplies text without an exit code, the filter limits itself to simple lookups and flags the missing status. Add `# token-use-harness:raw` to a shell command to keep literal output. Client output limits still apply.
+Open a new session after installing.
 
-**Savings depend on the workload.** The hook runs locally after a command. The optional guidance consumes some context. Neither a smaller log nor a successful self-test measures a change in billed tokens.
+| Client | Activation | What changes |
+| --- | --- | --- |
+| **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review the new Bash command and trust it if you agree | One user hook in `hooks.json` plus optional global instructions |
+| **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
+
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.3.0/SHA256SUMS)
+
+### Already using a context tool?
+
+Keep your existing instructions with `--hooks-only`. Exclude any tool that already trims output by its executable name. For example, if you use a tool named `log-slicer`, run the following.
+
+```sh
+python3 token-use-harness.pyz install --hooks-only --skip-command log-slicer
+```
+
+Repeat `--skip-command` for more names. Reinstalling preserves your choices and updates the existing entry. For a single raw lookup, ask the agent to run `cat build.log # token-use-harness:raw`.
+
+## Try it without installing
+
+Run `python3 token-use-harness.pyz demo`. From a checkout, use `python3 -m token_harness demo`. The [five synthetic examples](token_harness/demo.py) run locally without editing settings.
+
+| Shell text | Before | After | Bytes saved |
+| --- | ---: | ---: | ---: |
+| 120 three-line retries and one error | 5,184 | 92 | 98.2% |
+| A warning between two runs of retries | 5,206 | 180 | 96.5% |
+| 300 copies of one line and a failure | 9,914 | 63 | 99.4% |
+| 180 paths under one directory | 7,090 | 1,932 | 72.8% |
+| 250 distinct messages | 7,390 | 7,390 | 0% |
+
+These are **UTF-8 byte counts before client formatting**. The examples deliberately include high repetition and a control with no savings. Client metadata, optional guidance, tokenization, cache behavior and retries affect the actual cost. Use [paired evaluations](#measure-token-use-offline) to check your workload.
+
+## How the filter works
+
+1. **Choose eligible output.** The hook receives the completed Bash result. It skips small text, marked results, excluded commands, common patches and structured data patterns.
+2. **Find repeated blocks.** Rabin–Karp fingerprints flag adjacent groups of 2–64 lines. Each candidate must match the original lines exactly. The filter keeps one copy and the total count. A changed line breaks the match.
+3. **Shorten other repetition.** Identical neighboring lines, repeated directory prefixes and long rows of test progress dots have separate compact formats.
+4. **Check the benefit.** The hook needs at least 4,096 input bytes and a 20% reduction in the text field. Otherwise the client receives its original result.
+
+The original command, local file and permissions stay intact. For exact source, line numbers or machine-readable output, use raw mode. When Codex supplies plain text without an exit code, only simple lookups qualify and the result flags the missing status. [How the matcher works](docs/rabin-karp.md) · [Client-specific limits](docs/install.md#what-runs-automatically)
+
+## Audit your own logs
+
+Use the offline `audit` command to estimate the potential savings on specific files before changing either client. It reports byte counts in input order. It leaves the files unchanged and omits contents and filenames from successful reports.
+
+```sh
+python3 token-use-harness.pyz audit --jobs 2 build.log tests.log --json
+```
+
+Each worker handles one complete file. That keeps a repeated block together even when it spans many lines. One worker is the default. Parallel processing is optional and applies only to offline batches. [Parallel design and limits](docs/rabin-karp.md#parallel-work)
+
+## Everyday commands
+
+| Goal | Command with the downloaded file |
+| --- | --- |
+| Preview changes to one client | `python3 token-use-harness.pyz install codex --dry-run` |
+| Test installed filters with synthetic data | `python3 token-use-harness.pyz status` |
+| Add guidance to an existing hooks-only profile | `python3 token-use-harness.pyz install --with-guidance` |
+| Clear exclusions | `python3 token-use-harness.pyz install --clear-skips` |
+| Remove only Claude Code integration | `python3 token-use-harness.pyz uninstall claude` |
+| Remove both | `python3 token-use-harness.pyz uninstall` |
+
+### Privacy and troubleshooting
+
+The hook reads the single event the client sends it. It never opens chat histories, uploads data, stores command output or executes the text it sees. It cannot redact secrets. Your client still applies its own processing and retention rules.
+
+- **No visible change?** Run `status`, verify the hook in a new session and try [the synthetic log](docs/install.md#see-it-work-in-a-session). The terminal panel may display the full log while the model gets the short version.
+- **Using another Bash hook?** Check its behavior before combining result replacements. Exclude commands it already handles. Per-project or managed policies can also affect activation.
+- **No savings on real tasks?** Try hooks-only mode and compare again. Small commands incur hook startup time, and the guidance uses context. [Troubleshooting](docs/install.md#troubleshooting)
 
 ## Measure token use offline
 
-Use the included comparison tools to see whether a change saves tokens on the same tasks while preserving required answers. They count every recorded request, check your grades and flag individual regressions. You can also test whether an excerpt keeps the evidence you need before a model call.
+Give the evaluator a baseline and a candidate for each task and trial. Include failed attempts and retries. It tracks fresh input, cache writes, cache reads, output and whether both answers passed the same checks. A lower total can hide a regression on an individual task.
 
-- All examples use synthetic data. The harness never searches for chat histories.
-- [Optimization guide](docs/guide.md) · [Data format and adapters](docs/format.md)
+[Data format and model adapters](docs/format.md) · [Worked evaluation](examples/paired.py) · [Guide to token optimization](docs/guide.md)
 
 ### Try the evaluator
 
@@ -66,7 +124,7 @@ The first example compares two invented tasks.
 
 The candidate uses 300 fewer tokens excluding reads. Look at the two tasks before adopting it. The lookup improved by 400 while the summary regressed by 100. If most of your traffic is summaries, this change could be a poor choice. The numbers illustrate the arithmetic only.
 
-## See a smaller context fail
+### See a smaller context fail
 
 A log names a parcel on one line. The cause and final disposition are on the lines around it.
 
@@ -78,7 +136,7 @@ python -m token_harness probe examples/queue.log --term P7 \
 
 Try the same probe with `--radius 0`. It returns exit code 1 because both required phrases disappear. The probe measures UTF-8 bytes and literal retention. Check the actual answer separately.
 
-## Test your own change
+### Test your own change
 
 1. Choose a workload, a correctness check, and a minimum effect before the experiment.
 2. Adapt [the paired example](examples/paired.py) or export [one JSON line per task, trial and strategy](docs/format.md). Include retries and verification. Keep your data outside the checkout.
@@ -93,7 +151,7 @@ Exit code **0** means the stated checks passed. **1** means a comparison or evid
 
 ## Contributing
 
-Start with a small synthetic counterexample and a test. Run the test command above. Do not attach real prompts, private logs, usage exports, credentials or internal evaluation material to issues and pull requests. For sensitive defects, share a minimal synthetic reproducer through a private channel where available.
+See [the contribution guide](CONTRIBUTING.md) for tests, release checks and safe examples. Use synthetic data in issues and pull requests. [Release history](CHANGELOG.md) · [MIT license](LICENSE)
 
 <!-- dobi-readme:v2 ac639308df6233b92489bb84b5340f3fc37902d8 eebef2659f02b2c54f24c72b01fe8eb2c6ad37c250e5afad34590e28419bec2b -->
 

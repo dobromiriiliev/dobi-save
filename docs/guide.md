@@ -36,7 +36,7 @@ Split by workload and inspect the largest changes. A single huge reading and a h
 
 **Small, known source.** Start with the direct lookup. A separate discovery call to decide whether to shorten a short file can outweigh the benefit.
 
-**Large logs.** Group repeated events locally. Preserve first failure, relevant neighboring lines, status transitions and the final result. When repeated events matter, include counts and time ranges. Keep the full log locally and provide a path back to line numbers. Test a case where the first error recovers and a later one causes the failure.
+**Large logs.** Group repeated events locally. [Rabin–Karp matching](rabin-karp.md) can flag repeated blocks of adjacent lines while retaining their counts. Preserve first failure, relevant neighboring lines, status transitions and the final result. When repeated events matter, include counts and time ranges. Keep the full log locally and provide a path back to line numbers. Test a case where the first error recovers and a later one causes the failure.
 
 **Source code.** Search for a symbol, then retrieve its definition, the call that matters, relevant constants and the test that exercises the edge. Keep contradictory branches. Ask for more context when a wrapper, alias, import or generated file could change the conclusion.
 

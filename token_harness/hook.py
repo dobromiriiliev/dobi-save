@@ -46,6 +46,80 @@ def pack(lines):
                     yield row
 
 
+# Rabin–Karp over whole lines. Separate identical-line runs stay with pack().
+# Bound the index and candidate window so even very noisy input stays local.
+MAX_ROWS = 32_768
+MAX_PERIOD = 64
+BASE = 65_537
+MASK = (1 << 64) - 1
+
+
+def repeated_blocks(rows):
+    """Yield (start, width, copies) for adjacent, exactly equal line blocks."""
+    n = len(rows)
+    if n < 4 or n > MAX_ROWS:
+        return
+    # A line ID is just a local symbol. The prefix table lets us slide or
+    # resize a polynomial hash window without re-reading any line text.
+    symbols, last = {}, {}
+    prefix = [0]
+    following = [n] * n
+    for i, line in enumerate(rows):
+        symbol = symbols.setdefault(line, len(symbols) + 1)
+        prefix.append((prefix[-1] * BASE + symbol) & MASK)
+        if symbol in last:
+            following[last[symbol]] = i
+        last[symbol] = i
+    powers = [1]
+    for _ in range(MAX_PERIOD):
+        powers.append((powers[-1] * BASE) & MASK)
+
+    def window(start, width):
+        return (prefix[start + width] - prefix[start] * powers[width]) & MASK
+
+    i = 0
+    while i + 3 < n:
+        # Don't mistake runs of a single line for repeated 2-line blocks.
+        first_change = i + 1
+        while first_change < n and rows[first_change] == rows[i]:
+            first_change += 1
+        if first_change - i >= MAX_PERIOD:
+            i = first_change
+            continue
+        j = following[i]
+        limit = min(i + MAX_PERIOD, (i + n) // 2)
+        while j <= limit:
+            width = j - i
+            if j > first_change and window(i, width) == window(j, width):
+                # Fingerprints only shortlist candidates. Verify EVERY copy.
+                block = rows[i:j]
+                end = j
+                while end + width <= n and rows[end : end + width] == block:
+                    end += width
+                copies = (end - i) // width
+                if copies > 1:
+                    label = f"{TAG}block {width} lines x{copies}]"
+                    saved = (copies - 1) * sum(len(row) + 1 for row in block)
+                    if saved > len(label) + 1:
+                        yield i, width, copies
+                        i = end
+                        break
+            j = following[j]
+        else:
+            i += 1
+
+
+def pack_blocks(rows):
+    """Keep every unmatched range and the first copy of each matched block."""
+    cursor = 0
+    for start, width, copies in repeated_blocks(rows):
+        yield from pack(rows[cursor:start])
+        yield f"{TAG}block {width} lines x{copies}]"
+        yield from rows[start : start + width]
+        cursor = start + width * copies
+    yield from pack(rows[cursor:])
+
+
 def compact(value):
     if not isinstance(value, str) or len(value) < 1024:
         return value
@@ -63,13 +137,13 @@ def compact(value):
     before = len(value.encode())
     if before < 4096:
         return value
-    result = "\n".join(pack(value.removesuffix("\n").split("\n")))
+    result = "\n".join(pack_blocks(value.removesuffix("\n").split("\n")))
     if value.endswith("\n"):
         result += "\n"
     return result if len(result.encode()) * 5 <= before * 4 else value
 
 
-def handle(client, event):
+def handle(client, event, skip_commands=()):
     if not isinstance(event, dict) or event.get("hook_event_name") != "PostToolUse":
         return None
     args = event.get("tool_input")
@@ -77,6 +151,12 @@ def handle(client, event):
         return None
     command = args.get("command")
     if not isinstance(command, str) or RAW in command or args.get("run_in_background"):
+        return None
+    # A conservative name match also covers pipelines, wrappers and absolute
+    # paths. A quoted mention may skip a rewrite, which is safe.
+    if skip_commands and set(skip_commands).intersection(
+        re.findall(r"[\w.+-]+", command)
+    ):
         return None
     response = event.get("tool_response")
     if isinstance(response, dict):
@@ -138,9 +218,9 @@ def handle(client, event):
 def main():
     try:
         data = sys.stdin.buffer.read(MAX_EVENT + 1)
-        if len(sys.argv) not in (2, 3) or len(data) > MAX_EVENT:
+        if len(sys.argv) < 2 or len(data) > MAX_EVENT:
             return
-        result = handle(sys.argv[1], json.loads(data))
+        result = handle(sys.argv[1], json.loads(data), sys.argv[3:])
         if result:
             print(json.dumps(result, allow_nan=False))
     except (ValueError, TypeError, RecursionError, OSError):

@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 
 from . import compare, excerpt, probe, read_runs
+from .audit import audit
 from .compare import ARMS, METRICS
+from .demo import demo
 from .installer import ACTIONS, add_commands, manage
 
 
@@ -31,6 +33,23 @@ def main(argv=None):
     cli = argparse.ArgumentParser(prog="token-use-harness", description=__doc__)
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
+    commands.add_parser(
+        "demo", help="preview compression on synthetic logs without installing"
+    )
+    batch = commands.add_parser(
+        "audit", help="measure potential output savings on local text files"
+    )
+    batch.add_argument("files", type=Path, nargs="+")
+    batch.add_argument(
+        "--jobs",
+        type=int,
+        choices=range(1, 9),
+        default=1,
+        help="parallel files to process (default 1)",
+    )
+    batch.add_argument(
+        "--json", action="store_true", help="emit byte counts in input order"
+    )
     check = commands.add_parser(
         "compare", help="compare matched runs from a JSONL file"
     )
@@ -65,6 +84,21 @@ def main(argv=None):
             )
     args = cli.parse_args(argv)
     try:
+        if args.cmd == "audit":
+            result = audit(args.files, args.jobs)
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print("UTF-8 bytes before client formatting, in input order")
+                for row in result["files"]:
+                    print(f"File {row['index']}: {row['before']:,} -> {row['after']:,}")
+                print(
+                    f"Total: {result['before']:,} -> {result['after']:,} ({result['saved']:,} saved)"
+                )
+            return 0
+        if args.cmd == "demo":
+            demo()
+            return 0
         if args.cmd in ACTIONS:
             return manage(args)
         if args.cmd == "compare":

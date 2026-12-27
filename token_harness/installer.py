@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -46,10 +47,28 @@ def add_commands(commands):
                 "--dry-run", action="store_true", help="preview with no writes"
             )
         if name == "install":
-            parser.add_argument(
+            guide = parser.add_mutually_exclusive_group()
+            guide.add_argument(
                 "--hooks-only",
                 action="store_true",
                 help="omit or remove the guidance block",
+            )
+            guide.add_argument(
+                "--with-guidance",
+                action="store_true",
+                help="enable the instruction block",
+            )
+            skip = parser.add_mutually_exclusive_group()
+            skip.add_argument(
+                "--skip-command",
+                action="append",
+                metavar="NAME",
+                help="skip commands containing this tool name (repeat to set a list)",
+            )
+            skip.add_argument(
+                "--clear-skips",
+                action="store_true",
+                help="clear saved command exclusions",
             )
 
 
@@ -133,8 +152,24 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def command_group(python, script, client, digest):
-    parts = [python, "-I", "-S", "-B", str(script), client, digest[:12]]
+def validate_skips(names):
+    if (
+        not isinstance(names, list)
+        or len(names) > 32
+        or not all(
+            isinstance(name, str)
+            and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}", name)
+            for name in names
+        )
+    ):
+        raise ValueError(
+            "Supply up to 32 simple tool names without paths or shell syntax"
+        )
+    return sorted(set(names))
+
+
+def command_group(python, script, client, digest, skips):
+    parts = [python, "-I", "-S", "-B", str(script), client, digest[:12], *skips]
     if any(any(ord(c) < 32 for c in part) for part in parts):
         raise ValueError("Control character in installation path")
     if os.name == "nt":
@@ -149,7 +184,7 @@ def command_group(python, script, client, digest):
     }
 
 
-def smoke_test(script, client):
+def smoke_test(script, client, skips):
     """Exercise our own verified script using synthetic data and this interpreter."""
     sample = "worker waiting for the next item\n" * 300 + "failed item 17"
     response = (
@@ -181,6 +216,27 @@ def smoke_test(script, client):
             and "x300" in result
             and result.endswith("failed item 17")
         ):
+            if skips:
+                # Compare with the same input in a simulated excluded pipeline.
+                # No supplied command is actually run.
+                event["tool_input"]["command"] = "cat " + " ".join(skips)
+                probe = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-S",
+                        "-B",
+                        str(script),
+                        client,
+                        "test",
+                        *skips,
+                    ],
+                    input=dump(event),
+                    capture_output=True,
+                    timeout=5,
+                )
+                if probe.returncode or probe.stdout:
+                    raise ValueError("command exclusion failed")
             return f"{len(sample)} -> {len(result.encode())} bytes in a synthetic check"
     except (KeyError, ValueError, TypeError, subprocess.TimeoutExpired, OSError):
         pass
@@ -256,7 +312,13 @@ def plan(client, args):
                 f"Installed hook missing or changed at {script}. Check it before reinstalling."
             )
         try:
-            group = command_group(state["python"], script, client, state["digest"])
+            group = command_group(
+                state["python"],
+                script,
+                client,
+                state["digest"],
+                validate_skips(state.get("skip_commands", [])),
+            )
             if groups.count(group) != 1:
                 raise ValueError(
                     f"Hook entry missing, changed or duplicated in {config}"
@@ -304,11 +366,11 @@ def plan(client, args):
         ]
         state = dict(version=1, client=client, created=created)
     checking = args.cmd == "status"
-    guide = (
-        guidance_path(root, client)
-        if (install and not args.hooks_only) or (checking and old)
-        else None
-    )
+    # Keep the previous integration mode on upgrade unless explicitly changed.
+    guidance = bool(old) or state_bytes is None
+    if install and (args.with_guidance or args.hooks_only):
+        guidance = args.with_guidance
+    guide = guidance_path(root, client) if (install or checking) and guidance else None
     changes = []
     if old:
         path = root / old["name"]
@@ -325,16 +387,23 @@ def plan(client, args):
     disabled = client == "claude" and obj.get("disableAllHooks") is True
     if disabled:
         print("claude: disableAllHooks is set. Hooks will stay disabled.")
+    skips = state.get("skip_commands", [])
     if checking:
         if previous != source or not Path(state["python"]).is_file():
             raise ValueError(f"Run install again to refresh {client}")
         mode = "hook + guidance" if old else "hook only"
-        print(f"{client}: configured ({mode}), {smoke_test(script, client)}")
+        print(f"{client}: configured ({mode}), {smoke_test(script, client, skips)}")
+        if skips:
+            print(f"{client}: excluded command names: {', '.join(skips)}")
         return [], not disabled
     if install:
-        state.update(python=interpreter, digest=sha(source))
+        if args.clear_skips:
+            skips = []
+        elif args.skip_command:
+            skips = validate_skips(args.skip_command)
+        state.update(python=interpreter, digest=sha(source), skip_commands=skips)
         groups[index : index + 1] = [
-            command_group(interpreter, script, client, state["digest"])
+            command_group(interpreter, script, client, state["digest"], skips)
         ]
         hooks["PostToolUse"] = groups
         obj["hooks"] = hooks

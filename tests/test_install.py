@@ -194,3 +194,47 @@ class Profiles(unittest.TestCase):
             )
             self.assertIn(b"x300", result.stdout)
             self.assertIn(b"failed item 17", result.stdout)
+
+    def test_mode_and_skip_list_survive_upgrades(self):
+        self.cli(
+            "install",
+            "--hooks-only",
+            "--skip-command",
+            "shortener",
+            "--skip-command",
+            "shortener",
+        )
+        self.assertIn("No changes needed", self.cli("install"))
+        self.assertFalse(self.guide.exists())
+        self.assertEqual(
+            self.cli("status").count("excluded command names: shortener"), 2
+        )
+        for cfg, response in (
+            (self.hooks, LOG),
+            (self.config, dict(stdout=LOG, stderr="")),
+        ):
+            groups = json.loads(cfg.read_bytes())["hooks"]["PostToolUse"]
+            self.assertEqual(len(groups), 1)
+            cmd = groups[0]["hooks"][0]["command"]
+            self.assertEqual(cmd.count("shortener"), 1)
+            for line, expected in (("cat /bin/shortener", False), ("cat sample", True)):
+                proc = subprocess.run(
+                    cmd,
+                    env=self.env,
+                    input=json.dumps(event(response, line)).encode(),
+                    shell=True,
+                    capture_output=True,
+                    check=True,
+                    timeout=5,
+                )
+                self.assertEqual(bool(proc.stdout), expected)
+        self.cli("install", "codex", "--with-guidance", "--clear-skips")
+        self.assertTrue(self.guide.exists())
+        self.assertEqual(self.cli("status").count("excluded command names:"), 1)
+        self.cli("uninstall")
+        self.assertFalse(self.guide.exists())
+
+    def test_invalid_skip_is_rejected_before_writing(self):
+        for value in ("a | b", "bin/app", "x$y", "a" * 65):
+            self.cli("install", "--skip-command", value, code=2)
+            self.assertFalse(self.root.exists())
