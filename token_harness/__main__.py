@@ -34,6 +34,9 @@ def main(argv=None):
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
     commands.add_parser(
+        "display-helper", help="print optional Code Mode display source for review"
+    )
+    commands.add_parser(
         "demo", help="preview compression on synthetic logs without installing"
     )
     batch = commands.add_parser(
@@ -84,6 +87,13 @@ def main(argv=None):
             )
     args = cli.parse_args(argv)
     try:
+        if args.cmd == "display-helper":
+            from importlib.resources import files
+
+            sys.stdout.write(
+                (files("token_harness") / "display.js").read_text(encoding="utf-8")
+            )
+            return 0
         if args.cmd == "audit":
             result = audit(args.files, args.jobs)
             if args.json:

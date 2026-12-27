@@ -42,6 +42,16 @@ class Profiles(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return result.stdout + result.stderr
 
+    def test_display_helper_from_zip_and_source(self):
+        original = (ROOT / "token_harness" / "display.js").read_text()
+        self.assertEqual(self.cli("display-helper"), original)
+        archive = self.root / "harness.pyz"
+        build(archive)
+        self.app = [sys.executable, "-I", "-S", str(archive)]
+        self.assertEqual(self.cli("display-helper"), original)
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.hooks.exists())
+
     def test_preview_status_and_round_trip(self):
         self.cli("install", "--dry-run")
         self.cli("status", code=1)
@@ -234,6 +244,29 @@ class Profiles(unittest.TestCase):
         self.cli("uninstall")
         self.assertFalse(self.guide.exists())
 
+    @unittest.skipUnless(os.name == "posix", "POSIX adapter")
+    def test_automatic_reuse_and_opt_out_survive_reinstall(self):
+        self.env["SHELL"] = "/bin/bash"
+        self.cli("install", "--hooks-only", "--skip-command", "shortener")
+        self.assertEqual(self.cli("status").count("session reuse on"), 2)
+        self.assertIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
+        self.assertNotIn("PreToolUse", json.loads(self.config.read_bytes())["hooks"])
+        self.cli("install", "--no-session-reuse")
+        self.cli("install")
+        self.assertEqual(self.cli("status").count("session reuse off"), 2)
+        for path, count in [(self.hooks, 2), (self.config, 1)]:
+            self.assertEqual(
+                path.read_text().count("--no-session-reuse shortener"), count
+            )
+        self.cli("install", "codex", "--no-code-mode")
+        self.cli("install", "--session-reuse")
+        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
+        self.assertEqual(self.cli("status").count("session reuse on"), 2)
+        self.assertFalse(self.guide.exists())
+        self.cli("uninstall")
+        self.assertFalse(self.hooks.exists())
+        self.assertFalse(self.config.exists())
+
     def test_invalid_skip_is_rejected_before_writing(self):
         for value in ("a | b", "bin/app", "x$y", "a" * 65):
             self.cli("install", "--skip-command", value, code=2)
@@ -245,7 +278,14 @@ class Profiles(unittest.TestCase):
         self.codex.mkdir(parents=True)
         data = {"hooks": {"PreToolUse": [OTHER], "Stop": []}}
         self.hooks.write_text(json.dumps(data))
-        self.cli("install", "codex", "--hooks-only", "--skip-command", "shortener")
+        self.cli(
+            "install",
+            "codex",
+            "--no-code-mode",
+            "--hooks-only",
+            "--skip-command",
+            "shortener",
+        )
         post = json.loads(self.hooks.read_bytes())["hooks"]["PostToolUse"]
         self.cli("install", "codex", "--code-mode", "--dry-run")
         adapter = self.codex / "token-use-harness" / "code_mode.py"

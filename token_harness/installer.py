@@ -1,5 +1,6 @@
 """Manage user-level integrations without running commands from settings."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -58,13 +59,19 @@ def add_commands(commands):
                 action="store_true",
                 help="enable the instruction block",
             )
+            parser.add_argument(
+                "--session-reuse",
+                action=argparse.BooleanOptionalAction,
+                default=None,
+                help="reuse exact visible rows in the current local session (default on)",
+            )
             adapter = parser.add_mutually_exclusive_group()
             adapter.add_argument(
                 "--code-mode",
                 dest="code_mode",
                 action="store_true",
                 default=None,
-                help="opt in to Codex PreToolUse filtering for nested Bash/zsh lookups",
+                help="enable Codex nested lookups (automatic with bash or zsh on POSIX)",
             )
             adapter.add_argument(
                 "--no-code-mode",
@@ -182,8 +189,11 @@ def validate_skips(names):
     return sorted(set(names))
 
 
-def command_group(python, script, client, digest, skips):
-    parts = [python, "-I", "-S", "-B", str(script), client, digest[:12], *skips]
+def command_group(python, script, client, digest, skips, reuse=True):
+    parts = [python, "-I", "-S", "-B", str(script), client, digest[:12]]
+    if not reuse:
+        parts.append("--no-session-reuse")
+    parts.extend(skips)
     if any(any(ord(c) < 32 for c in part) for part in parts):
         raise ValueError("Control character in installation path")
     if os.name == "nt":
@@ -344,7 +354,7 @@ def check_adapter(script, skips):
     )
 
 
-def plan_adapter(folder, hooks, state, args, interpreter, skips):
+def plan_adapter(folder, hooks, state, args, interpreter, skips, reuse):
     """Keep PreToolUse ownership separate from the original Bash hook."""
     path = folder / "code_mode.py"
     previous = read(path)
@@ -370,6 +380,7 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips):
             "pre",
             sha((old["digest"] + state["digest"]).encode()),
             state.get("skip_commands", []),
+            state.get("session_reuse", True),
         )
         if entries != [group]:
             raise ValueError("Missing, modified or duplicate Code Mode hook")
@@ -377,8 +388,17 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips):
     elif previous is not None or entries:
         raise ValueError(f"Unmanaged Code Mode adapter at {path}")
     enabled = old is not None
-    if args.cmd == "install" and args.code_mode is not None:
-        enabled = args.code_mode
+    supported = os.name == "posix" and Path(os.environ.get("SHELL", "")).name in (
+        "bash",
+        "zsh",
+    )
+    if args.cmd == "install":
+        if args.code_mode is not None:
+            state["code_mode_disabled"] = not args.code_mode
+            enabled = args.code_mode
+        elif not enabled:
+            enabled = supported and not state.get("code_mode_disabled", False)
+
     if args.cmd == "uninstall" or not enabled:
         if old is None:
             return []
@@ -407,7 +427,9 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips):
             sha(source) + sha(files("token_harness").joinpath("hook.py").read_bytes())
         ).encode()
     )
-    groups[index : index + 1] = [command_group(interpreter, path, "pre", token, skips)]
+    groups[index : index + 1] = [
+        command_group(interpreter, path, "pre", token, skips, reuse)
+    ]
     hooks["PreToolUse"] = groups
     return [Change(path, previous, source)]
 
@@ -451,6 +473,7 @@ def plan(client, args):
                 client,
                 state["digest"],
                 validate_skips(state.get("skip_commands", [])),
+                state.get("session_reuse", True),
             )
             if groups.count(group) != 1:
                 raise ValueError(
@@ -526,11 +549,27 @@ def plan(client, args):
             skips = []
         elif args.skip_command:
             skips = validate_skips(args.skip_command)
+    reuse = state.get("session_reuse", True)
+    if (
+        type(reuse) is not bool
+        or type(state.get("code_mode_disabled", False)) is not bool
+    ):
+        raise ValueError(f"Invalid reuse or adapter state at {folder}")
+    if install and args.session_reuse is not None:
+        reuse = args.session_reuse
     adapter = []
     if client == "codex":
-        adapter = plan_adapter(folder, hooks, state, args, interpreter, skips)
+        adapter = plan_adapter(folder, hooks, state, args, interpreter, skips, reuse)
         # Older installers cannot safely remove the additional entry.
         state["version"] = 2 if "code_mode" in state else 1
+    if checking or install:
+        print(
+            f"{client}: session reuse {'on (recent visible results in this local transcript)' if reuse else 'off'}"
+        )
+        if client == "codex" and install and "code_mode" in state:
+            print(
+                "codex: nested Bash lookups use PreToolUse allow + stdout filter. Opt out with --no-code-mode."
+            )
     if checking:
         if previous != source or not Path(state["python"]).is_file():
             raise ValueError(f"Run install again to refresh {client}")
@@ -540,9 +579,14 @@ def plan(client, args):
             print(f"{client}: excluded command names: {', '.join(skips)}")
         return [], not disabled
     if install:
-        state.update(python=interpreter, digest=sha(source), skip_commands=skips)
+        state.update(
+            python=interpreter,
+            digest=sha(source),
+            skip_commands=skips,
+            session_reuse=reuse,
+        )
         groups[index : index + 1] = [
-            command_group(interpreter, script, client, state["digest"], skips)
+            command_group(interpreter, script, client, state["digest"], skips, reuse)
         ]
         hooks["PostToolUse"] = groups
         obj["hooks"] = hooks

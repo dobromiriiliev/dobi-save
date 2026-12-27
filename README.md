@@ -2,38 +2,38 @@
 
 **Give Codex and Claude Code the failure, the retry count and one copy of the log.** A local Bash hook shortens repetitive output automatically. An offline evaluator checks whether that change actually saves tokens across complete tasks.
 
-[Download v0.6.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Download v0.7.0](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/token-use-harness.pyz) · [Install](#install) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 Python 3.10+ · Standard library only · No API keys · No telemetry · Works offline after download
 
-**New in v0.6.0** · The optional Codex Code Mode adapter now handles numbered source reads, print-only `sed` ranges and selected pipelines. For example, `nl -ba src/main.py | sed -n '20,160p'` can now reach JavaScript with compact line ranges. [Check command coverage](docs/install.md#supported-code-mode-lookups) or [read the marker guide](docs/markers.md).
+**New in v0.7.0** · Both clients can [reuse earlier tool results](docs/install.md#automatic-session-reuse) automatically. When a second read changes one line in a long report, the model can see the change between two short references to the previous report. The first read needs no extra header. Savings depend on repetition and client support.
 
 ## Install
 
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.6.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.7.0 token-use-harness install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/token-use-harness.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 token-use-harness.pyz install
 ```
 
-**Using Codex Code Mode in Bash or zsh?** Add `--code-mode` to the install command. For an existing installation, run `python3 token-use-harness.pyz install codex --code-mode`. This enables automatic filtering inside supported nested lookups. It changes the text JavaScript receives, so use raw mode for parsing. [Compatibility and limits](docs/install.md#codex-code-mode)
+The same command upgrades both clients. Open a fresh session and complete any client review. The installer never grants trust. No extra JavaScript, database or API key is needed for automatic reuse.
 
-Open a new session after installing. If you already use Code Mode on v0.5.0, rerun `install codex` and review the changed `PreToolUse` hook. The shared output filter is unchanged.
+**Codex Code Mode** · On POSIX with `SHELL` set to Bash or zsh, the default install also adds a pre-hook. For [selected nested reads](docs/install.md#codex-code-mode) it requests `allow` for a rewritten command that filters stdout before JavaScript receives it. Review both changed Codex hooks. Use `--no-code-mode` to leave nested calls untouched. For exact text, add `# token-use-harness:raw` to the original read.
 
 | Client | Activation | What changes |
 | --- | --- | --- |
-| **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, optional Code Mode `PreToolUse` hook and optional global instructions |
+| **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, a Code Mode `PreToolUse` hook on supported shells and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/SHA256SUMS)
 
 ### Already using a context tool?
 
@@ -44,6 +44,18 @@ python3 token-use-harness.pyz install --hooks-only --skip-command log-slicer
 ```
 
 Repeat `--skip-command` for more names. Reinstalling preserves your choices and updates the existing entry. For a single raw lookup, ask the agent to run `cat build.log # token-use-harness:raw`.
+
+## What a repeated read looks like
+
+Suppose you read a report twice in separate turns. On the second read, only line 51 has changed. When the earlier report is available locally, the result can look like this.
+
+```text
+[tuh:same as 1 result back, part 1 lines 1-50]
+WARNING worker 51 stopped
+[tuh:same as 1 result back, part 1 lines 52-85]
+```
+
+Both commands still run. The hook compares exact displayed rows in the current session. Changed rows stay in place and common warnings remain visible. If there is no usable history, the [single-result filters](docs/markers.md) still run. [Try a two-read example](docs/install.md#automatic-session-reuse).
 
 ## Try it without installing
 
@@ -67,10 +79,10 @@ These are **UTF-8 byte counts before client formatting**. The examples deliberat
 1. **Choose eligible output.** The default hook receives the completed Bash result. The Code Mode adapter filters stdout before JavaScript reads it. It skips small text, marked results, excluded commands, common patches and structured data patterns.
 2. **Find repeated blocks.** Rabin–Karp fingerprints flag adjacent groups of 2–64 lines. Each candidate must match the original lines exactly. The filter keeps one copy and the total count. A changed line breaks the match.
 3. **Shorten other repetition.** Identical neighboring lines, repeated directory prefixes and long rows of test progress dots have separate compact formats.
-4. **Compare alternatives.** The filter also tries line ranges, a path abbreviation and exact repeated excerpts. It chooses one representation per field. No result depends on earlier tool calls.
-5. **Check the benefit.** The original formats require 4,096 input bytes and 20% savings. The three new formats need at least 1,024 characters and must save both 128 bytes and 5%. The smallest qualifying result wins. [Examples, thresholds and tests](docs/markers.md)
+4. **Compare alternatives.** The filter tries line ranges, path abbreviations, repeated excerpts and a fallback for literal text shared by changing lines.
+5. **Check earlier results.** A session reference must beat the best standalone representation by at least 128 UTF-8 bytes and 5%. [Examples, thresholds and tests](docs/markers.md)
 
-The default hook leaves commands intact. The optional Code Mode adapter wraps selected reads in a local stdout pipeline. For exact source, line numbers or machine-readable output, use raw mode. When Codex supplies plain text without an exit code, only simple lookups qualify and the result flags the missing status. [How the matcher works](docs/rabin-karp.md) · [Client-specific limits](docs/install.md#what-runs-automatically)
+The adapter only sees selected shell output. A wrapper that controls the final JavaScript display can optionally use the [advanced helper](docs/display.md) for broader coverage. Its storage and recall rules differ from the built-in hooks. For simple direct Codex lookups without exit metadata, the result flags the unknown status. [How the matcher works](docs/rabin-karp.md) · [Client limits](docs/install.md#what-runs-automatically)
 
 ## Audit your own logs
 
@@ -87,7 +99,9 @@ Each worker handles one complete file. That keeps a repeated block together even
 | Goal | Command with the downloaded file |
 | --- | --- |
 | Preview changes to one client | `python3 token-use-harness.pyz install codex --dry-run` |
-| Enable nested lookups | `python3 token-use-harness.pyz install codex --code-mode` |
+| Disable transcript reads in both profiles | `python3 token-use-harness.pyz install --no-session-reuse` |
+| Restore automatic reuse | `python3 token-use-harness.pyz install --session-reuse` |
+| Restore nested lookups | `python3 token-use-harness.pyz install codex --code-mode` |
 | Remove just the Code Mode adapter | `python3 token-use-harness.pyz install codex --no-code-mode` |
 | Test installed filters with synthetic data | `python3 token-use-harness.pyz status` |
 | Add guidance to an existing hooks-only profile | `python3 token-use-harness.pyz install --with-guidance` |
@@ -97,7 +111,7 @@ Each worker handles one complete file. That keeps a repeated block together even
 
 ### Privacy and troubleshooting
 
-Each hook reads a single event. The optional Code Mode filter reads the selected command’s stdout. It never opens chat histories, uploads data, stores command output or executes command text itself. With Code Mode enabled, Codex runs the rewritten lookup. It cannot redact secrets. Your client still applies its own processing and retention rules.
+For eligible output, the hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The harness writes no separate history and sends no data over the network. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets.
 
 - **No visible change?** Run `status`, verify the hook in a new session and try [the synthetic log](docs/install.md#see-it-work-in-a-session). The terminal panel may display the full log while the model gets the short version.
 - **Using another Bash hook?** Check its behavior before combining result replacements. Exclude commands it already handles. Per-project or managed policies can also affect activation.

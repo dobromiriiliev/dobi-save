@@ -1,5 +1,14 @@
 # Release history
 
+## [0.7.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.7.0)
+
+- Enable [automatic session reuse](docs/install.md#automatic-session-reuse) in Codex and Claude Code. Compare exact rows against a bounded portion of the current local transcript. Use `install --no-session-reuse` to disable transcript access. The hook writes no separate history.
+- Install the Codex Code Mode pre-hook by default on POSIX with Bash or zsh. It requests `allow` for a filtered version of selected nested reads. Use `install codex --no-code-mode` to keep the adapter disabled on upgrade. Check both hook definitions in `/hooks` before trusting them.
+
+- Recognize tightly constrained leading setup, more literal file lists, disk usage summaries and column ranges in the Codex pre-hook.
+- Use up to eight exact field-local literals as a fallback for changing rows in the shared Python filter. Check the inverse before emitting a replacement.
+- Ship a separate [JavaScript display helper](docs/display.md) for custom Code Mode wrappers with explicit storage, recall and an optional lossy binary preview. The installer leaves binary previews off.
+
 ## [0.6.0](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.6.0)
 
 - Expand the optional [Codex Code Mode adapter](docs/install.md#supported-code-mode-lookups) to cover numbered source, print-only ranges, counts and selected read pipelines.

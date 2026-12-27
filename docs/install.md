@@ -9,10 +9,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.6.0 token-use-harness install
+uvx --from git+https://github.com/dobromiriiliev/token-use-harness@v0.7.0 token-use-harness install
 ```
 
-**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.6.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.6.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [token-use-harness.pyz](https://github.com/dobromiriiliev/token-use-harness/releases/download/v0.7.0/token-use-harness.pyz) from [the release](https://github.com/dobromiriiliev/token-use-harness/releases/tag/v0.7.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 token-use-harness.pyz install --dry-run
@@ -25,6 +25,9 @@ python3 token-use-harness.pyz status
 | Goal | Arguments to the installer |
 | --- | --- |
 | Install for both clients across projects | `install` |
+| Avoid transcript access and keep results self-contained | `install --no-session-reuse` |
+| Restore reuse after opting out | `install --session-reuse` |
+| Leave nested Codex commands untouched | `install codex --no-code-mode` |
 | Only Codex | `install codex` |
 | Only Claude Code | `install claude` |
 | Preview paths without changing files | `install --dry-run` |
@@ -34,11 +37,33 @@ python3 token-use-harness.pyz status
 | Remove one client | `uninstall codex` or `uninstall claude` |
 | Remove both | `uninstall` |
 
+## Automatic session reuse
+
+`install` enables reuse for both clients, including `--hooks-only` installations. Each eligible read still runs once. The hook compares complete rows against earlier result text in this session. It keeps changes and common diagnostic rows visible. If a shorter representation qualifies, the client sees [line references](markers.md#session-references). Results without matches incur no label. Reinstalling preserves explicit v0.7.0 opt-outs. To disable reuse for just one client, run `install claude --no-session-reuse` or `install codex --no-session-reuse`.
+
+### Verify two reads
+
+In a scratch directory, create this synthetic file once from a terminal.
+
+```sh
+python3 -c "open('sample-rows.log','x').writelines(f'entry {i} {i*i} {i*i*i}\n' for i in range(80))"
+```
+
+Ask the client to run `cat sample-rows.log` and show the result. In a **separate turn** ask for the same Bash lookup again. The second result can be a single `[tuh:same as 1 result back, part 1 lines 1-80]`. A literal read with `cat sample-rows.log # token-use-harness:raw` should show the rows. Remove the sample when finished. A missing marker is normal if the client has not yet written the first result or a wrapper displayed only part of it.
+
+### Scope and privacy
+
+- The hook uses the session identifier and transcript path supplied by the client. It checks the profile location and filename and rejects symlinks, hard links and files owned by another user where ownership is available. Codex uses dated rollout files below `sessions/`. Claude Code uses session files below `projects/`. No history directory is searched. The nested pipe receives only a validated rollout basename.
+- Reading a transcript can bring private chat records into local process memory. Only recognized earlier tool-result text is indexed for matches. The hook does not index prompts, private reasoning, raw execution events or hidden JavaScript values. It writes no cache, edits no transcript and makes no network requests. Client storage and retention still apply. Use `--no-session-reuse` to prevent transcript reads.
+- The scan looks back at most 16 MiB, 32 result records and 393,216 candidate characters. It stops at recognized compaction, rollback or session boundaries. Concurrent calls, subagents, disabled history, delayed writes, sandbox restrictions and unsupported client formats can limit coverage. Missing, incomplete or inaccessible records fall back to single-result filtering. A transcript cannot guarantee that every row remains in model context.
+- When exact evidence matters, use the raw marker on the original command. If an earlier read falls out of context, request just the needed lines from a safe source. Never repeat side effects to recover text. Automatic references add no stored recall copy.
+- The separate [JavaScript display helper](display.md) can work on final Code Mode displays, including commands that the pre-hook skips. It requires an explicit wrapper and session storage. Its savings can differ considerably from the hooks. Count follow-up reads and evaluate the whole task before making a token or cost claim.
+
 ## Codex Code Mode
 
-A script that calls `tools.exec_command` can receive the original output even when the normal Bash hook says “Stopped”. The [Codex hook contract](https://learn.chatgpt.com/docs/hooks#tool-calls-from-code-mode) distinguishes nested promises from direct tool results. The optional [adapter](../token_harness/code_mode.py) moves filtering to stdout before that promise resolves. JavaScript can still read the result object, including the exit code.
+A script that calls `tools.exec_command` can receive the original output even when the normal Bash hook says “Stopped”. The [Codex hook contract](https://learn.chatgpt.com/docs/hooks#tool-calls-from-code-mode) distinguishes nested promises from direct tool results. The [adapter](../token_harness/code_mode.py) moves filtering to stdout before that promise resolves. JavaScript can still read the result object, including the exit code.
 
-Use Bash or zsh on a POSIX system with `SHELL` set accordingly. For both clients, use `install --code-mode`. For an existing Codex profile, run the following.
+On POSIX with `SHELL` set to Bash or zsh, a normal install or upgrade configures this adapter automatically. Earlier versions did not save a disabled preference, so use `--no-code-mode` during upgrade to keep an older post-hook-only setup. To restore the adapter after opting out, run the following.
 
 ```sh
 python3 token-use-harness.pyz install codex --code-mode --dry-run
@@ -51,16 +76,16 @@ Start a new session. In `/hooks`, review both user Bash entries. The new `PreToo
 ### What the adapter changes
 
 - The adapter recognizes nested shell IDs of the form `exec-<UUID>` observed in Codex CLI 0.180.0-alpha.5.1. Unknown IDs, direct shell calls and other tools pass through this hook. Client formats can change.
-- For selected reads, it returns [a PreToolUse input rewrite](https://learn.chatgpt.com/docs/hooks#pretooluse) with `permissionDecision: "allow"`. Codex executes the read group once, piping its stdout to an isolated Python filter. The outer pipeline propagates failures. The read group retains the original pipefail setting. Stderr stays separate from the filter and may arrive ahead of buffered stdout. Review the rewritten command and any other pre-hooks before opting in.
+- For selected reads, it returns [a PreToolUse input rewrite](https://learn.chatgpt.com/docs/hooks#pretooluse) with `permissionDecision: "allow"`. Codex executes the read group once, piping its stdout to an isolated Python filter. The outer pipeline propagates failures. The read group retains the original pipefail setting. Stderr stays separate from the filter and may arrive ahead of buffered stdout. Review the rewritten command and any other pre-hooks before trusting it.
 - The adapter validates the [entire command list](#supported-code-mode-lookups) before accepting a rewrite. Unknown syntax anywhere leaves the entire command untouched. Use normal shell security controls. This check assumes trusted shell configuration, directory hooks, commands and executable search paths.
 - The same text filters and command exclusions apply. The pipe bypasses the ordinary plain-text lookup rule so a result is packed once. Non-UTF-8, streams above 2 MiB and streams still open after the half-second collection window pass through. Every Bash event incurs a pre-hook process startup. Each selected lookup starts an additional filter. Piping may change terminal-sensitive formatting.
-- **For exact text or code that parses output**, append `# token-use-harness:raw` to the lookup before running it. The adapter cannot inspect the JavaScript consumer. Leave the option off if scripts depend on exact shell output without a raw marker. It does not turn Code Mode on in Codex.
+- **For exact text or code that parses output**, append `# token-use-harness:raw` to the lookup before running it. The adapter cannot inspect the JavaScript consumer. Use `--no-code-mode` if scripts depend on exact shell output without a raw marker. It does not turn Code Mode on in Codex.
 
-Run `python3 token-use-harness.pyz install codex --no-code-mode` to remove only the adapter. Ordinary reinstalls preserve the selection and exclusion list. Use a v0.4.0 or later installer for profiles with this option.
+Run `python3 token-use-harness.pyz install codex --no-code-mode` to remove only the adapter. Ordinary reinstalls preserve the selection and exclusion list. Use an installer at least as new as your installed version.
 
 ### Supported Code Mode lookups
 
-The optional adapter can filter the first five examples. The last one opts out. A short or nonrepetitive result still passes through unchanged.
+The adapter can filter the first seven examples in this checkout. The last one opts out. A short or nonrepetitive result still passes through unchanged.
 
 | Read | Example |
 | --- | --- |
@@ -69,13 +94,17 @@ The optional adapter can filter the first five examples. The last one opts out. 
 | Inspect a directory | `cd src && cat main.py; wc -l tests/*.py` |
 | Count duplicate lines | `cat logs/{one,two} \| sort \| uniq -c` |
 | Read a bounded search result | `rg -n 'retry' src \| head -n 40` |
+| Inspect selected columns | `set -e; umask 077; cat src/{one,two}.txt \| cut -c1-80` |
+| Inspect directory sizes | `du -sh src tests` |
 | Request exact output | `nl -ba main.py \| sed -n '1,80p' # token-use-harness:raw` |
 
 - **Commands.** The adapter recognizes selected forms of `cat`, `head`, `tail`, `ls`, `rg`, `grep`, `egrep`, `fgrep`, `wc`, `nl` and `sed`. The only accepted `sed` program is `-n` with up to 32 print addresses or ranges. File edits, additional options, script files and other operations are excluded.
-- **Lists.** Use up to 16 stages total, including pipeline stages. Separate complete reads with a semicolon, `&&` or a newline. Each pipeline can have up to three filters. Supported forms include numeric `head` and `tail`, print-only `sed`, simple grep patterns, numbering, counting, plain `sort` and `uniq` with optional `-c`. The filter sees the final stdout of the group. Intermediate programs receive the original bytes.
+- **Lists.** Use up to 16 stages including pipeline stages, plus the bounded setup described below. Separate complete reads with a semicolon, `&&` or a newline. Each pipeline can have up to three filters. Supported forms include numeric `head` and `tail`, print-only `sed`, simple grep patterns, numbering, counting, plain `sort` and `uniq` with optional `-c`. The filter sees the final stdout of the group. Intermediate programs receive the original bytes.
 - **Paths.** The adapter accepts literal paths, limited double-quoted paths under `$HOME` and `$PWD`, and one optional home-relative path binding. Some reads allow one wildcard component below a fixed directory or 2–16 literal siblings in braces. Bare globs, recursive globs, brace ranges and shell substitutions pass through without a rewrite.
-- **Setup.** A lookup can include a literal `cd`, `pwd`, `date` or `date -u`. Leading exports are limited to `PYTHONDONTWRITEBYTECODE=1` and positive, one-to-three-digit thread counts for OpenBLAS, MKL, OpenMP, NumExpr, BLIS, Rayon and Accelerate. General environment changes, sourced scripts, redirects, background jobs and unknown programs are excluded.
-- **Upgrade.** From v0.5.0, run `python3 token-use-harness.pyz install codex` to retain the existing Code Mode setting, guidance mode and exclusions. Review the changed pre-hook in a fresh session. The direct Codex and Claude Code post-hooks are unchanged.
+- **Setup.** A lookup can include a literal `cd`, `pwd`, `date` or `date -u`. Supported performance settings include `PYTHONDONTWRITEBYTECODE=1` and positive, one-to-three-digit thread counts for OpenBLAS, MKL, OpenMP, NumExpr, BLIS, Rayon and Accelerate. General environment changes, sourced scripts, redirects, background jobs and unknown programs are excluded.
+- **Additional setup in v0.7.0.** The read can start with `set -e`, `set -eu` or `set -ue`, followed by optional `umask 077`. Up to eight leading path exports can each bind up to eight distinct short uppercase names to double-quoted absolute paths or paths below a known directory. For example, `export X="/tmp/logs"; export Y="$X/build"; cat "$Y/report"`. Certain shell variables are reserved. Only zsh accepts the single `:h` parent modifier in a braced reference. No setup stage can stand alone.
+- **New reads.** Single brace lists under a directory may have a literal suffix. The adapter accepts `du` with a summary flag, plain `head` and `tail` in pipelines, and one bounded `cut -c1-80` or `cut -b1-80` style range in a pipeline.
+- **Upgrade.** Run `install` to retain guidance mode and exclusions. Review both changed Codex entries when the adapter is enabled. The shared post-hook also changes for Claude Code.
 
 ## Coexist with an existing optimizer
 
@@ -93,7 +122,7 @@ The hook checks names in the command text before inspecting results. A match any
 
 ## Activate and verify
 
-1. **Codex** — Start a new session and open `/hooks` or **Settings → Hooks**. Inspect the user-level `PostToolUse` command for `^Bash$` and the optional `PreToolUse` adapter. Check that it launches your Python and the intended `token-use-harness/hook.py`. Trust it if you agree. Codex skips untrusted hooks. A changed definition needs another review. See [Codex hook review](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks).
+1. **Codex** — Start a new session and open `/hooks` or **Settings → Hooks**. Inspect the user-level `PostToolUse` command for `^Bash$` and any `PreToolUse` adapter. Verify the interpreter and paths to `hook.py` and `code_mode.py`. Trust it if you agree. Codex skips untrusted hooks. A changed definition needs another review. See [Codex hook review](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks).
 2. **Claude Code** — Open a new session. Use `/hooks` to check the user-level `PostToolUse` entry for Bash. Review changes if prompted. Keep any applicable organizational restrictions in place. See [Claude Code hooks](https://code.claude.com/docs/en/hooks).
 3. Run `status` with the same client selection. It checks local files against the installed definition, verifies the filter matches this release and tests it with a synthetic log using the current Python. It never runs command strings from your settings. Check the client UI separately for trust, policy restrictions and competing hooks.
 
@@ -118,7 +147,7 @@ for (const cmd of ["cat harness-demo.log", "cat harness-demo.log # token-use-har
 
 **Before a lookup**, the default installation gives the agent short instructions to narrow searches, reuse verified information and expand when evidence is missing. Following these instructions depends on the model and on higher-priority directions. Use `--hooks-only` if you already have equivalent instructions or want to avoid the extra prompt text.
 
-**By default, after a supported Bash command**, a separate local Python process reads one hook event from standard input. It never executes the command, changes permissions, reads a transcript, saves logs or contacts a service. It can see the command and output in that event. The client still handles tool results according to its own retention and processing rules.
+**After a supported Bash command**, a separate local Python process reads one hook event from standard input. For selected nested Code Mode calls, the pre-hook instead requests an input rewrite and a pipe filters stdout. Both paths support [session reuse](#automatic-session-reuse). The client executes the command and controls storage of tool results.
 
 | Input pattern | Model-facing representation |
 | --- | --- |
@@ -129,13 +158,15 @@ for (const cmd of ["cat harness-demo.log", "cat harness-demo.log # token-use-har
 | Consecutive tab, colon or dash line numbers | An inclusive range every 12–40 lines with the padding width and separator. Source text stays in order |
 | A repeated directory inside messages | A single definition followed by text using the local abbreviation `@P/` |
 | Two identical excerpts separated by other text | A numbered excerpt, the intervening text and a reference to that excerpt |
+| Repeated phrases in otherwise different lines | Up to eight literal definitions in the same output field |
+| Exact rows visible in a recent result | A reference to the prior result, part and inclusive line range |
 | Distinct errors, warnings, blank separators and summaries | Kept in order. Identical adjacent copies can carry a count |
 
-The filter skips fields shorter than 1,024 characters. The original formats need at least 4,096 bytes and save at least 20%. The [new formats](markers.md) require a reduction of at least 128 bytes and 5% of the field. All byte counts use UTF-8 before client formatting. It skips input events over 2 MiB, detected terminal control sequences, common JSON and patch patterns, and already marked text. These checks are heuristic. For exact source, machine-readable text, literal whitespace, exit status or line numbering, use the raw marker on the original command. Avoid repeating commands with side effects.
+Single-result filters skip fields shorter than 1,024 characters. Session reuse accepts 512–65,536 characters and at most 8,192 rows. The original formats need at least 4,096 bytes and save at least 20%. The [new formats](markers.md) require a reduction of at least 128 bytes and 5% of the field. All byte counts use UTF-8 before client formatting. It skips input events over 2 MiB, detected terminal control sequences, common JSON and patch patterns, and already marked text. These checks are heuristic. For exact source, machine-readable text, literal whitespace, exit status or line numbering, use the raw marker on the original command. Avoid repeating commands with side effects.
 
-- **Codex** uses [PostToolUse result replacement](https://learn.chatgpt.com/docs/hooks#posttooluse). A hook may be labeled “Stopped” while the model continues with the compact result. When the event contains plain text without reliable exit metadata, only simple `cat`, `head`, `tail`, `ls`, `rg`, `grep`, `egrep`, `fgrep`, `tree`, `fd` and `git ls-files` lookups qualify. Pipelines and compound commands pass through. A structured replacement retains the metadata supplied. Replacements over 7,000 UTF-8 bytes pass through. Nested Code Mode tools can receive the original data unless the [optional adapter](#codex-code-mode) handles the lookup first.
+- **Codex** uses [PostToolUse result replacement](https://learn.chatgpt.com/docs/hooks#posttooluse). A hook may be labeled “Stopped” while the model continues with the compact result. When the event contains plain text without reliable exit metadata, only simple `cat`, `head`, `tail`, `ls`, `rg`, `grep`, `egrep`, `fgrep`, `tree`, `fd` and `git ls-files` lookups qualify. Pipelines and compound commands pass through. A structured replacement retains the metadata supplied. Replacements over 7,000 UTF-8 bytes pass through. Nested Code Mode tools can receive the original data unless the [adapter](#codex-code-mode) handles the lookup first.
 - **Claude Code** uses [updatedToolOutput](https://code.claude.com/docs/en/hooks#posttooluse-decision-control). It processes stdout and stderr separately, preserving the surrounding result fields. Failed calls that return only a string pass through.
-- **Both** leave other tools, model settings, approval behavior and original files alone. Existing client truncation and limits still apply. The filter does not redact secrets. Treat command output as untrusted data.
+- **Both** leave other tools, model settings and original files alone. Existing client truncation and limits still apply. The filter does not redact secrets. Treat command output as untrusted data.
 
 ## Files, updates and removal
 
@@ -144,7 +175,7 @@ The filter skips fields shorter than 1,024 characters. The original formats need
 | Codex | `$CODEX_HOME` or `~/.codex` | `hooks.json` | Active global `AGENTS.md` or nonempty `AGENTS.override.md` |
 | Claude Code | `$CLAUDE_CONFIG_DIR` or `~/.claude` | `settings.json` | Global `CLAUDE.md` |
 
-The installer respects [Codex instruction precedence](https://learn.chatgpt.com/docs/agent-configuration/agents-md) and uses [Claude Code user memory](https://code.claude.com/docs/en/memory). It adds one default matcher, merges existing JSON keys and preserves other hooks. The Code Mode option also installs `token-use-harness/code_mode.py` and a separate Bash pre-hook in Codex. JSON formatting may change. The marked guidance is appended. Each selected profile also gets a standalone `token-use-harness/hook.py` and a `token-use-harness/state.json` recording the interpreter, file hash and information needed for removal. No project files or trust records are written.
+The installer respects [Codex instruction precedence](https://learn.chatgpt.com/docs/agent-configuration/agents-md) and uses [Claude Code user memory](https://code.claude.com/docs/en/memory). It adds one Bash post-hook per client, merges existing JSON keys and preserves other hooks. The Code Mode integration also installs `token-use-harness/code_mode.py` and a separate Bash pre-hook in Codex. JSON formatting may change. The marked guidance is appended. Each selected profile also gets a standalone `token-use-harness/hook.py` and a `token-use-harness/state.json` recording the interpreter, file hash and information needed for removal. No project files or trust records are written.
 
 Run `install` again with the desired flags to refresh the interpreter or upgrade using a newer release. Both Codex hook commands carry a version identifier for the shared filter. After a filter change, check each configured hook in `/hooks` and trust it only after review. Run `uninstall` with the same profile directories to remove the managed files and entries. Start a new session after changes. Settings added outside the managed entries are kept. Empty profile directories can remain.
 
@@ -168,7 +199,7 @@ The local self-test uses 300 copies of the waiting line shown in the demo and on
 
 ### Build from source
 
-To build the single-file download from the tagged source, run the following from the repository root. The archive contains only Python source, an entry point and the MIT license.
+To build the single-file download from the tagged source, run the following from the repository root. The archive contains Python source, the JavaScript display helper, an entry point and the MIT license.
 
 ```sh
 python3 -m unittest discover -s tests

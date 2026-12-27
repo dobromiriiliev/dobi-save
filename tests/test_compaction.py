@@ -1,4 +1,4 @@
-"""Independent decoders for the three field-local representations."""
+"""Independent decoders for the field-local representations."""
 
 import random
 import re
@@ -10,6 +10,16 @@ from token_harness import hook
 
 
 def restore(value):
+    if value.startswith("[tuh:literal "):
+        aliases = {}
+        while value.startswith("[tuh:literal "):
+            label, value = value.split("\n", 1)
+            alias, definition = (
+                label.removeprefix("[tuh:literal ").removesuffix("]").split(" = ", 1)
+            )
+            assert alias not in aliases
+            aliases[alias] = definition
+        return re.sub(r"@[A-H]:", lambda m: aliases[m[0]], value)
     if value.startswith("[tuh:replace "):
         label, body = value.split("\n", 1)
         path = label.removeprefix("[tuh:replace @P/ with ").removesuffix("]")
@@ -112,3 +122,37 @@ class Compaction(unittest.TestCase):
                 hook.handle(client, event(response, "cat file # " + hook.RAW))
             )
             self.assertIsNone(hook.handle(client, event(response), ("cat",)))
+
+    def test_repeated_literals_keep_differences_and_diagnostics(self):
+        prefix = "2026-01-20 11:22:33.444 worker α  ready on "
+        suffix = "  region=west shard=3 attempt=1  "
+        text = "".join(f"{prefix}{i}{suffix}\n" for i in range(56))
+        text += "WARNING a different row\n"
+        for ending in ("", "\n", "  final"):
+            self.check_roundtrip(text + ending, "[tuh:literal @A:")
+        self.assertIn("[tuh:literal @B:", hook.compact(text))
+        self.assertIn("WARNING a different row", hook.compact(text))
+        for prefix in ("@A:", "@H:", "@P/", "\0", "diff --git ", "{", "[tuh:"):
+            self.assertEqual(hook.compact(prefix + text), prefix + text)
+        for client, result in (
+            ("codex", text),
+            ("claude", dict(stdout=text, stderr="")),
+        ):
+            self.assertTrue(hook.handle(client, event(result)))
+            self.assertIsNone(hook.handle(client, event(result, "cat f # " + hook.RAW)))
+            self.assertIsNone(hook.handle(client, event(result), ("cat",)))
+
+    def test_literal_collision_budget_and_cost(self):
+        rng = random.Random(305)
+        for _ in range(35):
+            text = "".join(
+                f"job {i} プロジェクト δ 2026-02-02 task=worker-{rng.randrange(100)} value={rng.random()}\n"
+                for i in range(65)
+            )
+            self.check_roundtrip(text, "[tuh:literal ")
+        with patch.object(hook, "MAX_WINDOWS", 1):
+            self.assertEqual(hook.compact(text), text)
+        huge = "".join(
+            f"job {n} build=31 branch=main target=test size={n}\n" for n in range(3000)
+        )
+        self.assertEqual(hook.compact(huge), huge)

@@ -123,6 +123,11 @@ class CodeMode(unittest.TestCase):
             "ls dir | grep -i 'one\\|two' | head -15",
             'pwd; cd "$PWD/logs"; sed -n 12p app.log; date -u',
             "export OMP_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1; cat a\ncat b",
+            "set -e; cat f",
+            "umask 077; du -sh directory",
+            "set -eu;umask 077; cd work\ncat files/{foo,bar}.txt | cut -c1-80 | head",
+            'export RT="/tmp"; cat f',
+            'umask 077; export R="/tmp"; export A="$R/a" B="$R/b"; cat "$B" | tail',
             "sed -n '1,20p' a b | cat -n",
         ):
             with self.subTest(cmd=cmd):
@@ -177,7 +182,31 @@ class CodeMode(unittest.TestCase):
             "rg --hostname-bin=id x",
             "rg --pre=foo x",
             "grep x 'file'\\;echo bad",
-            "set -e; cat f",
+            "set -x; cat f",
+            "set -e; set +e; cat f",
+            "umask 022; cat f",
+            "umask 077; source env; cat f",
+            "umask 077; cat f; rm f",
+            "set -u; cat f",
+            "cat f | cut -c1-20 out",
+            "cat f | cut -c1-",
+            "du --files0-from=names",
+            "du -sh -x",
+            'export ENV="/tmp/start"; cat f',
+            'export PATH="/tmp/start"; cat f',
+            'export IFS="/tmp/start"; cat f',
+            'export X="/tmp" X="/foo"; cat f',
+            'export X="/tmp"; export X="/foo"; cat f',
+            'export X="$U/path"; cat "$X"',
+            'export X="/dev/tty"; cat "$X"',
+            'export X="$(pwd)/f"; cat "$X"',
+            'export X="/tmp/../dev/tty"; cat "$X"',
+            'export X="path"; cat f',
+            'export X="/tmp" U="other"; cat f',
+            'export X="/tmp"; cat "$X" > log',
+            'export X="/tmp"; cat "$X"; export Z="/tmp"; cat f',
+            'export X="/tmp"; cat "$X" | grep --pre=script',
+            'export X="/tmp"; export Y="${X:h}/src"; cat "$Y"',
         ):
             with self.subTest(cmd=bad):
                 self.assertIsNone(code_mode.handle(event(bad)))
@@ -190,6 +219,27 @@ class CodeMode(unittest.TestCase):
             cmd = "cd logs && nl -ba file | sed -n '1,24p'; cat " + token
             self.assertIsNone(code_mode.handle(event(cmd), skips))
         self.assertIsNone(code_mode.handle(event("nl -ba x | sed -n 1p"), ["sed"]))
+
+    def test_path_exports_and_limits(self):
+        prefix = 'umask 077; export X="/tmp/a"; '
+        with patch.dict(os.environ, SHELL="/bin/zsh"):
+            self.rewrite(prefix + 'export Y="${X:h}/logs"; cat "$Y/f"')
+            for bad in ("${X:e}", "${X:h:h}", "${X:-cmd}", "${Q:h}"):
+                self.assertIsNone(
+                    code_mode.handle(event(prefix + 'export Y="' + bad + '/logs"; ls'))
+                )
+        self.assertIsNone(
+            code_mode.handle(event(prefix + 'cat "$X/log-slicer"'), ("log-slicer",))
+        )
+        self.assertIsNone(
+            code_mode.handle(event(prefix + "cat f # token-use-harness:raw"))
+        )
+        self.assertIsNone(code_mode.handle(event(prefix + "cat f;" * 16 + "cat f")))
+        self.assertIsNone(
+            code_mode.handle(
+                event("".join("export " + n + '="/tmp";' for n in "ABCDEFGHI") + "ls")
+            )
+        )
 
     def test_standalone_filter_roundtrip(self):
         for data, expected in [
@@ -225,6 +275,10 @@ class CodeMode(unittest.TestCase):
             for command in (
                 "cat fixture.log",
                 "cat fixture.log missing.log",
+                "set -e; umask 077; cat missing.log; cat fixture.log",
+                "set -eu; umask 077; cat fixture.log | cut -c1-80 | head",
+                'export X="$HOME/logs"; export Y="$X/a"; cat fixture.log',
+                "cat ./{fixture,fixture}.log | tail",
                 "cd . && nl -ba fixture.log | sed -n '1,360p;361p'",
                 "sed -n '1,$p' fixture.log",
                 "cd missing && nl -ba fixture.log | sed -n 1p",

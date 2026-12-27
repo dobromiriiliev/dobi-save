@@ -20,12 +20,13 @@ python3 scripts/build_zipapp.py
 python3 dist/token-use-harness.pyz demo
 ```
 
-The tests create temporary profiles. No accounts or model calls are needed. For manual setup tests, point `CODEX_HOME` and `CLAUDE_CONFIG_DIR` to two separate absolute scratch directories. Use `install --dry-run` before making changes.
+For the optional Code Mode helper, also run `node tests/display.cjs` with a modern Node runtime. The tests create temporary profiles. No accounts or model calls are needed. For manual setup tests, point `CODEX_HOME` and `CLAUDE_CONFIG_DIR` to two separate absolute scratch directories. Use `install --dry-run` before making changes.
 
 ## What to check
 
 - **Matcher changes** should cover a positive case, a nearly identical counterexample and a collision. Check exact order, repetitions, whitespace and trailing newlines.
 - **Integration changes** should test both client event shapes, raw mode, exclusion names, repeat installation, existing settings and uninstall. The hook must run with isolated Python and only the standard library.
+- **Session reuse changes** should exercise both clients with synthetic history. Check resets, skipped commands, unavailable history, changed diagnostics, line numbering and exact reconstruction. Keep real transcripts out of test fixtures.
 - **Performance changes** should report input size, preserved evidence and elapsed time. Use paired tasks and provider counters for claims about model tokens.
 - **Documentation changes** should match the current demo output and use relative links within the repository.
 
@@ -33,8 +34,8 @@ The tests create temporary profiles. No accounts or model calls are needed. For 
 
 | Module | Responsibility |
 | --- | --- |
-| [hook.py](token_harness/hook.py) | Standalone event handling, Rabin–Karp matching and text formatting |
-| [code_mode.py](token_harness/code_mode.py) | Optional nested Codex lookup selection, input rewrite and bounded stdout filtering |
+| [hook.py](token_harness/hook.py) | Event handling, transcript lookup, Rabin–Karp matching and text formatting |
+| [code_mode.py](token_harness/code_mode.py) | Nested Codex lookup selection, input rewrite and bounded stdout filtering |
 | [installer.py](token_harness/installer.py) | Profile discovery, settings merge, local smoke tests and rollback |
 | [audit.py](token_harness/audit.py) and [demo.py](token_harness/demo.py) | Offline size measurements and reproducible examples |
 | [compare.py](token_harness/compare.py) and [usage.py](token_harness/usage.py) | Matched comparisons and normalized counters |

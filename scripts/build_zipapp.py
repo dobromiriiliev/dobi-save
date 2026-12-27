@@ -13,6 +13,7 @@ def build(path):
         out.writestr(ZipInfo("__main__.py"), ENTRY)
         for source in [
             ROOT / "LICENSE",
+            ROOT / "token_harness" / "display.js",
             *sorted((ROOT / "token_harness").glob("*.py")),
         ]:
             info = ZipInfo(source.relative_to(ROOT).as_posix())

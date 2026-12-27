@@ -1,6 +1,9 @@
 """Standalone PostToolUse filter. Reads one event, never runs the command."""
 
 import json
+import os
+import stat
+from pathlib import Path
 import re
 import sys
 from itertools import groupby
@@ -218,6 +221,76 @@ def pack_excerpts(rows):
             i += 1
 
 
+# Fallback for rows that change in the middle. Index short suffix windows
+# at word boundaries only. Adjacent sorted windows expose shared literals.
+WINDOW = 144
+MAX_WINDOWS = 8192
+LITERAL = re.compile(r"@[A-H]:")
+ALERT = re.compile(
+    r"\b(?:error|warn(?:ing)?|failed|failure|fatal|traceback|panic)\b", re.I
+)
+PIECES = re.compile(r"[A-Za-z]+|[0-9]{1,3}|[^\sA-Za-z0-9]")
+
+
+def pack_literals(value):
+    if ALIAS in value or LITERAL.search(value):
+        return value
+    windows = []
+    for line in value.split("\n"):
+        for match in re.finditer(r"\S+", line):
+            i = match.start()
+            if len(line) - i < 16:
+                break
+            windows.append(line[i : i + WINDOW])
+            if len(windows) == MAX_WINDOWS:
+                break
+        if len(windows) == MAX_WINDOWS:
+            break
+    windows.sort()
+    votes = {}
+    for left, right in zip(windows, windows[1:]):
+        if left[:16] != right[:16]:
+            continue
+        n = 16
+        while n < min(len(left), len(right)) and left[n] == right[n]:
+            n += 1
+        # Keep variable word endings in the body, including changing digits.
+        if n < len(left) or n < len(right) or n == WINDOW:
+            while n and (left[n - 1].isalnum() or left[n - 1] == "_"):
+                n -= 1
+        key = left[:n].rstrip()
+        if len(key) >= 16:
+            votes[key] = votes.get(key, 0) + 1
+
+    body = value
+    labels = []
+    lookup = {}
+    for key in sorted(votes, key=lambda k: (len(k) - 3) * votes[k], reverse=True)[:64]:
+        if ALERT.search(key) or "]" in key or "@" in key:
+            continue
+        copies = body.count(key)
+        # A conservative proxy for token gain, in addition to the byte test.
+        # Avoid compressing e.g. a single long word or indentation.
+        if copies < 3 or (len(PIECES.findall(key)) - 3) * (copies - 1) < 30:
+            continue
+        alias = "@" + "ABCDEFGH"[len(labels)] + ":"
+        label = f"{TAG}literal {alias} = {key}]\n"
+        if (len(key) - len(alias)) * copies - len(label) < 96:
+            continue
+        lookup[alias] = key
+        labels.append(label)
+        body = body.replace(key, alias)
+        if len(labels) == 8:
+            break
+    if not labels:
+        return value
+    # An alias suffix might itself participate in the next substitution.
+    # Check the single-pass inverse, including boundary interactions.
+    if LITERAL.sub(lambda m: lookup.get(m[0], ""), body) != value:
+        return value
+    return "".join(labels) + body
+
+
 def compact(value):
     if not isinstance(value, str) or len(value) < 1024:
         return value
@@ -251,10 +324,310 @@ def compact(value):
             n = len(candidate.encode())
             if n < size and before - n >= 128 and n * 20 <= before * 19:
                 best, size = candidate, n
+        # Keep the original threshold for plain single-row runs.
+        if best is value and before <= 131072 and len(set(rows)) > 1:
+            candidate = pack_literals(value)
+            n = len(candidate.encode())
+            if before - n >= 128 and n * 20 <= before * 19:
+                best = candidate
     return best
 
 
-def handle(client, event, skip_commands=()):
+# Cross-read reuse is deliberately stateless. Read a bounded suffix of the
+# client's own visible transcript. Never index raw command events, prompts,
+# hidden JS values, model reasoning, or a second session's files.
+SESSION_LIMIT = 16 * 1024 * 1024
+SESSION_ID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+ROLLOUT = re.compile(
+    rf"rollout-(\d{{4}})-(\d\d)-(\d\d)T\d\d-\d\d-\d\d-({SESSION_ID})\.jsonl"
+)
+NOTICE = re.compile(
+    r"\b(?:errors?|warn(?:ings?)?|failed|failure|fatal|traceback|panic|denied|exception)\b"
+    r"|…\d+ tokens truncated…|^Total output lines:",
+    re.I,
+)
+OFF = "--no-session-reuse"
+
+
+def profile_root():
+    return Path(__file__).resolve().parent.parent
+
+
+def rollout_path(name):
+    match = ROLLOUT.fullmatch(name)
+    if match:
+        return profile_root() / "sessions" / match[1] / match[2] / match[3] / name
+    return None
+
+
+def transcript(client, event):
+    session = event.get("session_id")
+    raw = event.get("transcript_path")
+    if (
+        not isinstance(event.get("tool_use_id"), str)
+        or not event["tool_use_id"]
+        or not isinstance(session, str)
+        or not re.fullmatch(SESSION_ID, session)
+        or not isinstance(raw, str)
+        or not raw
+        or len(raw) > 4096
+        or event.get("agent_id")
+        or event.get("agent_type")
+    ):
+        return None
+    path = Path(raw)
+    if client == "codex":
+        if (
+            path.name.endswith("-" + session + ".jsonl")
+            and rollout_path(path.name) == path
+        ):
+            return path
+    if client == "claude" and path.name == session + ".jsonl":
+        if (
+            path.parent.parent == profile_root() / "projects"
+            and path.parent.name not in ("", ".", "..")
+        ):
+            return path
+    return None
+
+
+def recent_records(path):
+    """Read only regular files in this profile. No writes, no path search."""
+    if path is None or path.resolve(strict=True) != path:
+        return
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+        ):
+            return
+        end = info.st_size
+        floor = max(0, end - SESSION_LIMIT)
+        fragments = []
+        # Work backwards in chunks. A large raw command record or image can
+        # separate two adjacent displays by several MiB. Stop as soon as the
+        # caller has the requested history. Never decode a partial record.
+        while end > floor:
+            size = min(128 * 1024, end - floor)
+            stream.seek(end - size)
+            data = stream.read(size)
+            if len(data) != size or (end == info.st_size and not data.endswith(b"\n")):
+                raise ValueError("Incomplete transcript")
+            end -= size
+            pieces = data.split(b"\n")
+            last = pieces.pop()
+            fragments.append(last)
+            if not pieces:
+                continue
+            yield b"".join(reversed(fragments))
+            fragments = [pieces[0]]
+            yield from reversed(pieces[1:])
+        if not floor and fragments:
+            yield b"".join(reversed(fragments))
+
+
+def visible_parts(client, record, session, current):
+    """None denotes a reset. Empty lists are not tool outputs."""
+    kind = record.get("type")
+    if kind in ("compacted", "summary") or record.get("subtype") == "compact_boundary":
+        return None
+    if client == "claude":
+        if record.get("sessionId", session) != session or record.get(
+            "isCompactSummary"
+        ):
+            return None
+        if kind != "user" or record.get("isSidechain") or record.get("isMeta"):
+            return []
+        blocks = record.get("message", {}).get("content")
+        if not isinstance(blocks, list):
+            return []
+        results = [
+            b
+            for b in blocks
+            if isinstance(b, dict)
+            and b.get("type") == "tool_result"
+            and b.get("tool_use_id")
+            and b["tool_use_id"] != current
+        ]
+        if not results:
+            return []
+        if (
+            len(results) != 1
+            or results[0].get("is_error")
+            or record.get("sessionId") != session
+        ):
+            return [None]
+        return [results[0].get("content")]
+    p = record.get("payload") or {}
+    if kind == "session_meta":
+        return None
+    if kind == "event_msg" and p.get("type") in (
+        "context_compacted",
+        "thread_rolled_back",
+    ):
+        return None
+    if kind != "response_item" or not p.get("call_id") or p.get("call_id") == current:
+        return []
+    out = p.get("output")
+    if p.get("type") == "function_call_output":
+        if isinstance(out, str) and "\nProcess exited with code 0\n" in out[:250]:
+            return [out.partition("\nOutput:\n")[2]]
+        return [None]
+    if p.get("type") == "custom_tool_call_output":
+        if not isinstance(out, list) or not out or not isinstance(out[0], dict):
+            return [None]
+        if not str(out[0].get("text", "")).startswith("Script completed"):
+            return [None]
+        return [
+            part.get("text")
+            if isinstance(part, dict) and part.get("type") == "input_text"
+            else None
+            for part in out[1:]
+        ] or [None]
+    return []
+
+
+def history(client, path, current):
+    session = path.stem[-36:]
+    distance = used = 0
+    for line in recent_records(path):
+        if not line:
+            continue
+        if (
+            client == "codex"
+            and len(line) > 262144
+            and re.match(
+                rb'^\{"timestamp":"[^"]{1,64}","type":"(?:event_msg|response_item)","payload":\{"type":"(?:item_completed|message)"[,}]',
+                line,
+            )
+        ):
+            continue
+        record = json.loads(line)
+        parts = visible_parts(client, record, session, current)
+        if parts is None:
+            return
+        if not parts:
+            continue
+        distance += 1
+        if distance > 32:
+            return
+        for part, body in enumerate(parts, 1):
+            if (
+                not isinstance(body, str)
+                or len(body) > 65536
+                or "\0" in body
+                or "\x1b" in body
+            ):
+                continue
+            used += len(body)
+            if used > 393216:
+                return
+            yield distance, part, body
+
+
+def replace_visible(value, prior):
+    """Match complete rows against earlier displayed text, never across gaps."""
+    rows = value.split("\n")
+    if len(rows) > 8192:
+        return value
+    limit = len(rows) - int(value.endswith("\n"))
+    wanted = {s for s in rows if s.strip() and not NOTICE.search(s)}
+    if not wanted:
+        return value
+    index = {}
+    stored = 0
+    for back, part, body in prior:
+        # A final newline terminates a line. It is not another source row.
+        lines = body.removesuffix("\n").split("\n")
+        for j, row in enumerate(lines):
+            if row not in wanted:
+                continue
+            entries = index.setdefault(row, [])
+            if len(entries) < 6:
+                entries.append((back, part, lines, j))
+                stored += 1
+        if stored >= 24000:
+            break
+    if not index:
+        return value
+    result = []
+    budget = 120000
+    i = 0
+    while i < len(rows):
+        best = 0
+        if budget > 0:
+            for back, part, source, j in index.get(rows[i], ()):
+                n = size = 0
+                while (
+                    budget > 0
+                    and i + n < limit
+                    and j + n < len(source)
+                    and rows[i + n] == source[j + n]
+                    and not NOTICE.search(rows[i + n])
+                ):
+                    budget -= 1
+                    size += len(rows[i + n]) + 1
+                    n += 1
+                if n > best and size >= 160:
+                    best = n
+                    unit = "result" if back == 1 else "results"
+                    label = f"{TAG}same as {back} {unit} back, part {part} lines {j + 1}-{j + n}]"
+        if best:
+            result.append(label)
+            i += best
+        else:
+            result.append(rows[i])
+            i += 1
+    return "\n".join(result)
+
+
+def session_compact(value, client, event=None, *, rollout=None):
+    """Session references must beat the best self-contained representation."""
+    base = compact(value)
+    if (
+        not isinstance(value, str)
+        or not 512 <= len(value) <= 65536
+        or TAG in value
+        or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", value)
+        or value.lstrip().startswith(GUARDS + ("[",))
+        or "\ndiff --git " in value
+        or "\n@@ " in value
+    ):
+        return base
+    try:
+        event = event or {}
+        path = rollout_path(rollout) if rollout else transcript(client, event)
+        if not path:
+            return base
+        candidate = replace_visible(
+            value, history(client, path, event.get("tool_use_id"))
+        )
+        size = len(candidate.encode())
+        before = len(base.encode())
+        if before - size >= 128 and 20 * size <= 19 * before:
+            return candidate
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        RecursionError,
+        RuntimeError,
+        AttributeError,
+        OverflowError,
+    ):
+        pass
+    return base
+
+
+def handle(client, event, skip_commands=(), *, reuse=True):
     if not isinstance(event, dict) or event.get("hook_event_name") != "PostToolUse":
         return None
     args = event.get("tool_input")
@@ -269,6 +642,15 @@ def handle(client, event, skip_commands=()):
         re.findall(r"[\w.+-]+", command)
     ):
         return None
+
+    def output(value):
+        if reuse and (
+            client != "codex"
+            or not str(event.get("tool_use_id", "")).startswith("exec-")
+        ):
+            return session_compact(value, client, event)
+        return compact(value)
+
     response = event.get("tool_response")
     if isinstance(response, dict):
         if any(
@@ -287,7 +669,10 @@ def handle(client, event, skip_commands=()):
                 return None
             updated = {
                 **response,
-                **{k: compact(response[k]) for k in ("stdout", "stderr")},
+                "stdout": output(response["stdout"])
+                if not response["stderr"] and response.get("exit_code", 0) == 0
+                else compact(response["stdout"]),
+                "stderr": compact(response["stderr"]),
             }
             if updated != response:
                 return {
@@ -301,7 +686,13 @@ def handle(client, event, skip_commands=()):
             return None
         # A structured shell result must retain metadata such as the exit code.
         updated = {
-            k: compact(v)
+            k: (
+                output(v)
+                if k != "stderr"
+                and response["exit_code"] == 0
+                and not response.get("stderr")
+                else compact(v)
+            )
             if k in ("output", "stdout", "stderr", "aggregated_output")
             else v
             for k, v in response.items()
@@ -314,7 +705,7 @@ def handle(client, event, skip_commands=()):
             c in command for c in ";&|<>()$" + chr(96) + "\n\r"
         ):
             return None
-        text = compact(response)
+        text = output(response)
         if text == response:
             return None
         text = "[tuh:compact lookup, exit status unavailable]\n" + text
@@ -331,7 +722,9 @@ def main():
         data = sys.stdin.buffer.read(MAX_EVENT + 1)
         if len(sys.argv) < 2 or len(data) > MAX_EVENT:
             return
-        result = handle(sys.argv[1], json.loads(data), sys.argv[3:])
+        result = handle(
+            sys.argv[1], json.loads(data), sys.argv[3:], reuse=OFF not in sys.argv[3:]
+        )
         if result:
             print(json.dumps(result, allow_nan=False))
     except (ValueError, TypeError, RecursionError, OSError):
