@@ -2,35 +2,35 @@
 
 **Shorten repetitive command output in Codex and Claude Code.** Local hooks keep the failure, the retry count and one copy of the log. The optional Codex Code Mode adapter also reuses lines from previous reads. An offline evaluator helps you measure the difference on your own tasks.
 
-[Stable v0.15.0](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.15.0/dobi-save.pyz) · [Install](#install) · [Benchmark](#benchmark-on-2116-codex-commands) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
+[Stable v0.16.0](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.16.0/dobi-save.pyz) · [Install](#install) · [Benchmark](#benchmark-on-2537-codex-commands) · [See the demo](#try-it-without-installing) · [Rabin–Karp](docs/rabin-karp.md) · [Optimization guide](docs/guide.md) · [MIT](LICENSE)
 
 [![A synthetic queue log with 120 identical three-line retries and a final error goes from 5,184 to 92 UTF-8 bytes. The error and exact count are retained.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 Python 3.10+ · Standard library hooks · No telemetry · Offline evaluator
 
-## Benchmark on 2,116 Codex commands
+## Benchmark on 2,537 Codex commands
 
-**v0.15.0 saved 56,127 more displayed tokens than v0.14.0 (1.64%)** in a replay of 3,148 tool results from 32 Codex sessions. Folding web and PDF line labels saved 47,629 tokens. Better matches in shell output saved another 8,498.
+**v0.16.0 saved 39,805 more displayed tokens than v0.15.0 (1.04%)** across 3,657 tool results in 32 Codex sessions. Web and PDF results contributed 32,529 tokens. Results containing shell commands contributed 7,276.
 
 | Configuration | Displayed tokens | Saved vs baseline | Reduction |
 | --- | ---: | ---: | ---: |
-| Neither tool, estimated | 4,551,210 | — | — |
-| Recorded with a separate excerpt filter | 4,112,459 | 438,751 | 9.64% |
-| v0.14.0 + filter, replay | 3,431,027 | 1,120,183 | 24.61% |
-| **v0.15.0 + filter, replay** | **3,374,900** | **1,176,310** | **25.85%** |
+| Neither tool, estimated | 5,137,160 | — | — |
+| Recorded with a separate excerpt filter | 4,667,920 | 469,240 | 9.13% |
+| v0.15.0 + filter, replay | 3,836,819 | 1,300,341 | 25.31% |
+| **v0.16.0 + filter, replay** | **3,797,014** | **1,340,146** | **26.09%** |
 
-The same excerpt filter stayed active in both replays. Dobi Save v0.15.0 removed **737,559 tokens (17.93%)** beyond the recorded text. Counting only results containing shell commands, the two tools together saved **35.31%** against the estimated baseline for that subset.
+The same excerpt filter stayed active in both replays. Dobi Save v0.16.0 saved **870,906 tokens (18.66%)** beyond the recorded output. The filter accounted for the other 469,240 tokens. On the subset of 2,388 results containing commands, the two tools together saved **33.70%** against the estimated baseline for that subset.
 
-The replay retained bounded session history. Clearing history at every compaction reduced the combined saving to **16.57%**. The sample informed development and contained no eligible Claude Code sessions. These figures measure displayed text. Actual bills and task quality require separate measurement.
+The main replay retained bounded session history. Clearing history at every compaction reduced the combined saving to **16.55%**. The sample informed development and included no qualifying Claude Code sessions. The estimates measure displayed text. Actual billing and task quality require separate measurement.
 
-[Benchmark details](docs/benchmark.md) · [Previous results](docs/benchmark-v0.14.0.md) · [Methods from 40 research papers](docs/research.md)
+[Benchmark details](docs/benchmark.md) · [Previous results](docs/benchmark-v0.15.0.md) · [Methods from 40 research papers](docs/research.md)
 
-## New in v0.15.0
+## New in v0.16.0
 
-- **Numbered web and PDF results.** The [automatic Code Mode adapter](docs/automatic.md#numbered-web-and-pdf-results) groups consecutive line labels while keeping the text, citations and word limits. Use `tuh.restoreWeb(compact)` to expand a formatted string.
-- **Repeated shell text.** The [display helper](docs/display.md) can now reuse several matches within a single edited line. It also recognizes shorter repeated rows and more fields in paths and logs.
+- **Web and PDF results.** The [automatic Code Mode adapter](docs/automatic.md#numbered-web-and-pdf-results) reuses exact passages within one response and groups line labels. Citations and word limits stay visible. Use `tuh.restoreWeb(compact)` to restore a display from either v0.15.0 or v0.16.0.
+- **Shell output.** The [display helper](docs/display.md) finds more short, dense rows, repeated identifiers and passages shifted by edits. The session storage limits stay the same.
 
-If you already use v0.14.0, update the Code Mode adapter for these changes. The Python hooks and Claude Code behavior are unchanged.
+If you already use v0.15.0, update the Code Mode adapter for these changes. The Python hooks and Claude Code behavior are unchanged. Custom decoders should support the new web copy markers and range delimiters.
 
 ## Choose a feature
 
@@ -48,7 +48,7 @@ The three command-line tools are optional. With a downloaded archive, replace `d
 
 On compatible macOS builds, the harness can shorten repeated output at the point Code Mode displays it. JavaScript keeps the original command result for parsing. A changed warning stays visible, and `tuh.recall(2)` can bring back the full second read.
 
-[Download dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.15.0/dobi-save.pyz) and run this once from the download folder. Fully quit and reopen the app from the Dock. Keep opening it normally.
+[Download dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.16.0/dobi-save.pyz) and run this once from the download folder. Fully quit and reopen the app from the Dock. Keep opening it normally.
 
 ```sh
 python3 dobi-save.pyz desktop install --at-login
@@ -65,10 +65,10 @@ The desktop adapter and hooks update separately. To use both, run the desktop co
 **With [uv](https://docs.astral.sh/uv/) and Git**, install for both user profiles in one command.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.15.0 dobi-save install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.16.0 dobi-save install
 ```
 
-**With Python**, [download the single file](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.15.0/dobi-save.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
+**With Python**, [download the single file](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.16.0/dobi-save.pyz) and run the following from its folder. Windows users with the Python launcher can substitute `py -3` for `python3`.
 
 ```sh
 python3 dobi-save.pyz install
@@ -83,7 +83,7 @@ The same command upgrades both clients. Open a fresh session and complete any cl
 | **Codex** | Open [`/hooks`](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks), review each new Bash hook and trust it if you agree | One `PostToolUse` hook, a Code Mode `PreToolUse` hook on supported shells and optional global instructions |
 | **Claude Code** | Check [`/hooks`](https://code.claude.com/docs/en/hooks) for the Bash `PostToolUse` entry and review any prompt | One user hook in `settings.json` plus optional global instructions |
 
-The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.15.0/SHA256SUMS)
+The default covers all projects for both clients. Append `codex` or `claude` to target one. Choose `--dry-run` to preview every path. [Full setup, upgrade and removal instructions](docs/install.md) · [Release checksum](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.16.0/SHA256SUMS)
 
 ### Already using a context tool?
 

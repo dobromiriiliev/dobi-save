@@ -36,7 +36,7 @@ def main(argv=None):
 
         return launch(argv[1:])
     cli = argparse.ArgumentParser(prog="dobi-save", description=__doc__)
-    cli.add_argument("--version", action="version", version="Dobi Save 0.15.0")
+    cli.add_argument("--version", action="version", version="Dobi Save 0.16.0")
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
     from . import budget, desktop, focus, retrieve

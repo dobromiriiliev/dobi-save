@@ -52,11 +52,59 @@ async function render(value, {skip=[], budget=50000, variant=""}={}) {
 (async () => {
   const {out,restore} = await render(mixed);
   assert(out.length < mixed.length);
-  assert(out.startsWith(intro + "[tuh:web L0-9]\n| \n|   ✨: άβ | data 1"));
+  assert(out.startsWith(intro + "[tuh:web L0-9]\n \n   ✨: άβ | data 1"));
   assert(out.includes("[tuh:web L25-38]"));
   assert(out.includes(intro + "[tuh:web L7-12@P4]"));
   assert(out.includes("[tuh:web L13-19@P5]"));
   assert.equal(restore(out),mixed);
+  assert(out.includes("\n[/web]\n[tuh:web L25-38]"));
+  assert.equal(restore("[tuh:web L7-8@P2]\n| first\n|  second"),"L7@P2: first\nL8@P2:  second");
+  // A genuine copy can refer only to a preceding literal from this response.
+  const prose = "A fictional observatory recorded the position of each star in the sky " +
+    "at the very same time every night using one small camera. 🌟";
+  const card = "\ue200cite\ue202turn8search1\ue201 [wordlim: 200] Published: yesterday";
+  const source = "Archive (https://example.org/page)";
+  const search = [source,card,prose,source,card,prose,"Another detail"].join("\n");
+  const compact = (await render(search)).out;
+  assert.equal(compact, search.replace(prose+"\nAnother","[tuh:copy 3]\nAnother"));
+  assert.equal(restore(compact),search);
+  for (const raw of [search.replaceAll(card,"unrecognized"), search.replaceAll(prose,"-".repeat(200)),
+    search.replaceAll(prose, "WARNING " + prose), search.replaceAll(prose, source + " " + prose),
+    search.replaceAll(prose, prose + " [wordlim: 90]"), search.replaceAll(prose,"x".repeat(240)),
+    search.replaceAll(prose, prose + "\x02"), search + "\n[/web]", search + "\n[tuh:copy 3]"]) {
+    assert.equal((await render(raw)).out,raw);
+  }
+  const range = intro + Array.from({length:12},(_,i) =>
+    "L" + (100+i) + "@P1: " + (i === 2 ? "WARNING " + prose : prose)).join("\n");
+  const packed = (await render(range)).out;
+  assert(packed.includes(" [tuh:copy 3]\n WARNING "+prose));
+  assert.equal((packed.match(/\[tuh:copy 3\]/g) || []).length,10);
+  assert.equal(restore(packed),range);
+  const shifted = [source,card,"old✨"+prose+"😀",source,card,"new?"+prose+"😁"].join("\n");
+  const clipped = (await render(shifted)).out;
+  assert(clipped.endsWith("new?[tuh:copy 3@5-"+(4+prose.length)+"]😁"));
+  assert.equal(restore(clipped),shifted);
+  // Count blank lines and source records. Keep page and snippet bodies separate.
+  const both = range + "\n\n" + search;
+  const all = (await render(both)).out;
+  assert(all.endsWith("[tuh:copy 18]\nAnother detail"));
+  assert.equal(restore(all),both);
+  const fail = [card,prose,"[tuh:copy 2]"].join("\n");
+  for (const invalid of [fail+"\n[tuh:copy 3]",fail.replace("copy 2","copy 0"),
+    fail.replace("copy 2","copy 4"), fail.replace("copy 2","copy 1"),
+    fail.replace("copy 2","copy 2@3-2"), fail.replace("copy 2","copy 2@1-99999"),
+    fail.replace("copy 2","copy 2@1-"+(prose.length-1)),
+    fail.replace("copy 2","copy 2@1-105][tuh:copy 2"), fail.replace("copy 2","copy 2]x["),
+    fail + "\n[tuh:copy 2]".repeat(600), "[tuh:web L5-6]\n a\n b", "[tuh:web L5-6]\n a\n[/web]",
+    "[tuh:web L5-6]\n a\n b\n fake", "[tuh:web L5-6]\n a\n| b\n[/web]"]) {
+    assert.throws(()=>restore(invalid));
+  }
+  for (let i=0; i<24; ++i) {
+    const base = "a".repeat(i)+"🧩"+prose+"🚀"+i;
+    const raw = [source,card,base,source,card,"α".repeat(i)+prose+"🤖"+i,base].join("\n");
+    assert.equal(restore((await render(raw)).out),raw);
+  }
+
   const tricky = intro + rows(100) + "\nL100: \x02pdf\n" + rows(16,101);
   const folded = (await render(tricky)).out;
   assert(folded.includes("[tuh:web L0-95]"));

@@ -180,7 +180,7 @@ function expand(show, display) {
       continue;
     }
     const [, first, last, width, sep] = out[i];
-    assert(last - first >= 11 && last - first < 96);
+    assert(last - first >= (Number(first) >= 1000 ? 8 : 11) && last - first < 96);
     const separator = sep === "tab" ? "\t" : sep === "space" ? " " : sep;
     for (let n = Number(first); n <= Number(last); ++n) {
       assert.equal(typeof out[++i], "string");
@@ -220,6 +220,22 @@ dense(cmd, result(short + "\n" + "x".repeat(555) + "\n" + cheap));
 dense(cmd, result(short + "\n" + "y".repeat(555) + "\n" + cheap));
 assert(shown.includes("[r1:1]"));
 assert(shown.endsWith(cheap));
+
+// Dense, shorter rows repay a whole-row citation. A cheap row stays visible.
+const brief = make("brief");
+const briefTokens = "a:01/f:03?g=4";
+brief(cmd, result(briefTokens + "\n" + "a".repeat(520) + "\n" + phrase));
+const briefRepeat = briefTokens + "\n" + "b".repeat(520) + "\n" + phrase;
+brief(cmd, result(briefRepeat));
+assert(shown.includes("[r1:1]"));
+assert.equal(expand(brief, shown),briefRepeat);
+// Four-digit labels can repay a range header with only nine source rows.
+const shortList = make("four-digit");
+const briefListing = Array.from({length:16}, (_,i) => Array.from({length:9}, (_,j) =>
+  (3000+i*20+j) + ":" + String.fromCharCode(65+i) + " " + String.fromCharCode(97+j)).join("\n")).join("\n");
+shortList(cmd, result(briefListing));
+assert(shown.includes("[tuh:lines 3000-3008 width 0 :]"));
+assert.equal(expand(shortList,shown),briefListing);
 
 // Cross the former read cap, then reuse early material without touching
 // other scopes. A read after a reset must stand on its own.

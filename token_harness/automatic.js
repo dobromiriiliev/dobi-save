@@ -1,39 +1,138 @@
-// Fold only sequential line labels in complete, numbered web tool results.
-// No web text enters session storage. Keep citation, source and word-limit
-// records exactly as received. A leading bar separates each quoted line.
+// Complete web results only. Resolve copies within this one response, never
+// through session memory. Row numbers count the original lines, including
+// source records and blank rows, after expanding any numbered ranges.
+const webView = /^\ue200cite\ue202turn\d+view\d+\ue201 \[wordlim: \d+\].*; Total lines: \d+$/;
+const webCard = /^\ue200cite\ue202turn\d+(?:search|academia|news)\d+\ue201 \[wordlim: \d+\]/;
+const webLine = /^L(0|[1-9]\d{0,8})(@P\d{1,9})?: /;
+const webProtected = /[\ue000-\uf8ff]|\[wordlim:|:\/\/|www\.|(?:source|content type|crawled|published):|\b(?:errors?|warn(?:ings?)?|failed|failure|denied|fatal|traceback|panic)\b/i;
+const webControls = /[\x00-\x08\x0b-\x1f\x7f]/;
+
+function webIndex() {
+  // Sample earlier rows at a fixed stride. A matching seed proposes a
+  // location only. Compare the strings themselves in both directions.
+  const exact = new Map(), index = new Map();
+  let budget = 262144;
+  return function shorten(content, number, section) {
+    const key = section + content;
+    if (exact.has(key)) return "[tuh:copy " + exact.get(key) + "]";
+    let best = null, tries = 96;
+    for (let a = 0; a + 16 <= content.length && budget > 0 && tries > 0; a++) {
+      const list = index.get(section + content.slice(a, a+16));
+      if (!list) continue;
+      for (const {source, row, b} of list) {
+        if (--tries < 0 || (budget -= 16) < 0) break;
+        let x = a, y = b, size = 16;
+        while (x && y && --budget > 0 && content[x-1] === source[y-1]) { --x; --y; ++size; }
+        while (x+size < content.length && y+size < source.length && --budget > 0 &&
+               content[x+size] === source[y+size]) ++size;
+        if (/[\uDC00-\uDFFF]/.test(content[x])) { ++x; ++y; --size; }
+        if (/[\uD800-\uDBFF]/.test(content[x+size-1])) --size;
+        if (size >= 96 && (!best || size > best.size)) best = {row, x, y, size};
+      }
+      // Skip seeds already covered by this candidate.
+      if (best) a = Math.max(a, best.x + best.size - 16);
+    }
+    if (best) {
+      const {row, x, y, size} = best;
+      if ((content.slice(x,x+size).match(/[\p{L}\p{N}]+/gu) || []).length >= 18) {
+        return content.slice(0,x) + "[tuh:copy " + row + "@" + (y+1) + "-" + (y+size) +
+          "]" + content.slice(x+size);
+      }
+    }
+    exact.set(key, number);
+    for (let b = 0; b + 16 <= content.length; b += 32) {
+      const seed = section + content.slice(b,b+16);
+      if (!index.has(seed)) index.set(seed, []);
+      const list = index.get(seed);
+      if (list.length < 4) list.push({source:content, row:number, b});
+    }
+    return content;
+  };
+}
+
+function expandWebCopy(content, section, sources) {
+  const m = /\[tuh:copy ([1-9]\d{0,3})(?:@([1-9]\d{0,4})-([1-9]\d{0,4}))?\]/.exec(content);
+  const source = m && sources.get(+m[1]);
+  if (!source || source.section !== section) throw Error("Invalid web copy");
+  if (!m[2]) {
+    if (m[0] !== content) throw Error("Invalid web row");
+    return source.content;
+  }
+  const first = +m[2]-1, end = +m[3], text = source.content;
+  if (end - first < 96 || end > text.length || /[\uDC00-\uDFFF]/.test(text[first]) ||
+      /[\uD800-\uDBFF]/.test(text[end-1])) throw Error("Invalid web span");
+  const result = content.slice(0,m.index) + text.slice(first,end) + content.slice(m.index+m[0].length);
+  if (result.includes("[tuh:")) throw Error("Ambiguous web span");
+  return result;
+}
+
+function webCopies(rows, restore) {
+  const sources = new Map(), shorten = restore ? null : webIndex();
+  let section = "", length = rows.length - 1;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    length += row.length;
+    if (row.startsWith("\ue200")) {
+      if (restore && row.includes("[tuh:copy")) throw Error("Invalid web header");
+      section = webView.test(row) ? "view" : webCard.test(row) ? "card" : "";
+      continue;
+    }
+    const label = webLine.exec(row)?.[0] || "";
+    const content = row.slice(label.length);
+    const eligible = label ? section === "view" : section === "card" && !rows[i+1]?.startsWith("\ue200");
+    if (restore && content.includes("[tuh:copy")) {
+      if (!eligible) throw Error("Invalid web copy location");
+      const expanded = expandWebCopy(content, section, sources);
+      length += expanded.length - content.length;
+      if (length > 65536) throw Error("Oversized web result");
+      rows[i] = label + expanded;
+      continue; // A reference is never a source, even after expansion.
+    }
+    // Leave URLs, source metadata, diagnostic rows and control text visible.
+    if (!eligible || content.length < 64 || webControls.test(content) || webProtected.test(content)) continue;
+    // Long separators can be a single token. Require enough actual fields.
+    if ((content.match(/[\p{L}\p{N}]+/gu) || []).length < 10) continue;
+    if (restore) sources.set(i+1, {section, content});
+    else rows[i] = label + shorten(content, i+1, section);
+  }
+  if (restore && length > 65536) throw Error("Oversized web result");
+  return rows;
+}
+
 function restoreWebLines(value) {
   if (typeof value !== "string" || value.length > 65536) throw TypeError("Expected a web display");
   const rows = value.split("\n"), out = [];
+  if (rows.length > 16384) throw Error("Too many web rows");
   for (let i = 0; i < rows.length; i++) {
+    // Outside a range a closing tag may be literal text from a v0.15.0 result.
     if (!rows[i].startsWith("[tuh:web ")) {
       out.push(rows[i]);
       continue;
     }
-    const m = /^\[tuh:web L(\d{1,9})-(\d{1,9})(@P\d{1,9})?\]$/.exec(rows[i]);
+    const m = /^\[tuh:web L(0|[1-9]\d{0,8})-(0|[1-9]\d{0,8})(@P\d{1,9})?\]$/.exec(rows[i]);
     if (!m || +m[2] < +m[1] || +m[2] - +m[1] >= 96) throw Error("Invalid web range");
+    const legacy = rows[i+1]?.startsWith("| ");
     for (let n = +m[1]; n <= +m[2]; ++n) {
-      if (!rows[++i]?.startsWith("| ")) throw Error("Incomplete web range");
-      out.push("L" + n + (m[3] || "") + ":" + rows[i].slice(1));
+      if (!rows[++i]?.startsWith(legacy ? "| " : " ")) throw Error("Incomplete web range");
+      out.push("L" + n + (m[3] || "") + ":" + rows[i].slice(legacy ? 1 : 0));
     }
+    if (!legacy && rows[++i] !== "[/web]") throw Error("Missing web terminator");
   }
-  return out.join("\n");
+  if (out.length > 8192) throw Error("Too many web rows");
+  return webCopies(out, true).join("\n");
 }
 
 function packWebLines(value) {
   if (value.length < 200 || value.length > 65536 || value.includes("[tuh:") ||
-      /[\0\r]|…\d+ tokens truncated…/.test(value)) return value;
+      value.includes("[/web]") || /[\0\r]|…\d+ tokens truncated…/.test(value)) return value;
   const rows = value.split("\n"), out = [];
   if (rows.length > 8192) return value;
-  const header = /^\ue200cite\ue202turn\d+view\d+\ue201 \[wordlim: \d+\].*; Total lines: \d+$/;
-  const line = /^L(0|[1-9]\d{0,8})(@P\d{1,9})?: /;
-  // PDF extraction can emit isolated control characters. Leave each such
-  // row in place and restart numbering on the next clean span.
-  const controls = /[\x00-\x08\x0b-\x1f\x7f]/;
+  webCopies(rows, false);
   let numbered = false;
   for (let i = 0; i < rows.length;) {
     const row = rows[i];
-    if (row.startsWith("\ue200")) numbered = header.test(row);
-    const match = numbered && !controls.test(row) && line.exec(row);
+    if (row.startsWith("\ue200")) numbered = webView.test(row);
+    const match = numbered && !webControls.test(row) && webLine.exec(row);
     if (!match) {
       out.push(rows[i++]);
       continue;
@@ -41,14 +140,15 @@ function packWebLines(value) {
     const first = +match[1], page = match[2] || "";
     let count = 0;
     while (count < 96 && i + count < rows.length && first + count < 1e9 &&
-           !controls.test(rows[i+count]) && rows[i+count].startsWith("L" + (first+count) + page + ": ")) count++;
+           !webControls.test(rows[i+count]) && rows[i+count].startsWith("L" + (first+count) + page + ": ")) count++;
     if (count < (page ? 6 : 10)) out.push(...rows.slice(i, i+count));
     else {
       out.push("[tuh:web L" + first + "-" + (first+count-1) + page + "]");
       for (let j = 0; j < count; ++j) {
         const text = rows[i+j];
-        out.push("|" + text.slice(text.indexOf(":") + 1));
+        out.push(text.slice(text.indexOf(":") + 1));
       }
+      out.push("[/web]");
     }
     i += count;
   }

@@ -11,10 +11,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.15.0 dobi-save install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.16.0 dobi-save install
 ```
 
-**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.15.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.15.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.16.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.16.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 dobi-save.pyz install --dry-run

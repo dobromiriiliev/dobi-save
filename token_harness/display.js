@@ -28,10 +28,12 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const rows = body.split("\n");
     const keep = rows.map(protectedRow);
     const windows = [];
-    const width = narrow ? 96 : 512;
+    const width = narrow ? 64 : 768;
     // Include path fields and word starts inside dotted or delimited names.
+    // Include case changes and boundaries between letters and digits.
     // Bound extra starts separately so deep paths can't monopolize discovery.
-    let fields = 2048;
+    const boundary = /(?:(?<=[|/\\])(?=\S)|(?<=[._>+\]\-])(?=\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\d)(?=\p{L})|(?<=\p{L})(?=\d))/gu;
+    let fields = 4096;
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
       if (keep[i]) continue;
@@ -40,7 +42,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         windows.push(line.slice(index, index + width));
       }
       if (fields) {
-        for (const {index} of line.matchAll(/(?:(?<=[|/\\])(?=\S)|(?<=[._>+\]\-])(?=\p{L}))/gu)) {
+        for (const {index} of line.matchAll(boundary)) {
           if (line.length - index < 9 || windows.length === 8192) break;
           windows.push(line.slice(index, index + width));
           if (--fields === 0) break;
@@ -81,11 +83,11 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const overhead = cost + headerCost;
       const net = perCopy * count - overhead;
       const units = (key.length - 2) * count - label("@A", key).length;
-      if (net > 0 && units >= 10) {
+      if (net > 0 && units >= 8) {
         choices.push({key, perCopy, overhead, gain: narrow ? units : 4 * net + units});
       }
     }
-    const top = choices.sort((a,b) => b.gain - a.gain).slice(0,96);
+    const top = choices.sort((a,b) => b.gain - a.gain).slice(0,160);
     const defs = new Map();
     let header = "";
     for (const {key, perCopy, overhead} of top) {
@@ -102,7 +104,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         edits.push([i, chunks.join(name)]);
       }
       if (copies < 2 || perCopy * copies <= overhead ||
-          (key.length - name.length) * copies - definition.length < 10) continue;
+          (key.length - name.length) * copies - definition.length < 8) continue;
       defs.set(name, key);
       header += definition;
       for (const [i,line] of edits) rows[i] = line;
@@ -138,7 +140,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         if (!lines[i].startsWith(prefix) || protectedRow(lines[i])) break;
         run.push(lines[i++].slice(prefix.length));
       }
-      if (run.length < 12) {
+      // Longer labels repay the range header in fewer rows.
+      if (run.length < (start >= 1000 ? 9 : 12)) {
         out.push(...lines.slice(i - run.length, i));
         continue;
       }
@@ -248,7 +251,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // changed text inline. Limit both candidates and compared characters.
   function slices(lines) {
     const wanted = new Map(), interior = new Map();
-    const eligible = line => line.length >= 32 && !protectedRow(line) && !alias.test(line);
+    const minSpan = 26;
+    const eligible = line => line.length >= minSpan && !protectedRow(line) && !alias.test(line);
     function keys(line) {
       return [line.trimStart().slice(0,24), line.trimEnd().slice(-24)];
     }
@@ -286,11 +290,11 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     }
     // Separate limits keep noisy or repetitive interiors from starving
     // the prefix/suffix and whole-row paths. Prefer recent history.
-    const maxSeeds = 16384;
-    let scan = 393216, slots = maxSeeds;
-    const edges = {left:720000}, shifted = {left:480000};
+    const maxSeeds = 32768;
+    let scan = 1048576, slots = maxSeeds;
+    const edges = {left:720000}, shifted = {left:960000};
     function save(id, row, j, expanded, source) {
-      if (!wanted.size || row.length < 32 || expanded?.has(j)) return;
+      if (!wanted.size || row.length < minSpan || expanded?.has(j)) return;
       const index = slots && row.length <= scan;
       const lists = keys(row).map(k => wanted.get(k));
       if (!index && !lists.some(Boolean)) return;
@@ -301,7 +305,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       scan -= row.length;
       anchors(row, (hash, b) => {
         const list = interior.get(hash);
-        if (list && list.length < 8 && list[list.length-1]?.hit !== hit) {
+        if (list && list.length < 12 && list[list.length-1]?.hit !== hit) {
           list.push({hit, b});
           return --slots > 0;
         }
@@ -318,8 +322,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         while (a+n < line.length && b+n < row.length && --budget.left > 0 && line[a+n] === row[b+n]) n++;
         if (/[\uDC00-\uDFFF]/.test(line[a])) { a++; b++; n--; }
         if (/[\uD800-\uDBFF]/.test(line[a+n-1])) n--;
-        if (n < 32 || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
-            /[\uD800-\uDBFF]/.test(line[a+n-1]) || pieces(line.slice(a,a+n)) < 15) return;
+        if (n < minSpan || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
+            /[\uD800-\uDBFF]/.test(line[a+n-1]) || pieces(line.slice(a,a+n)) < 14) return;
         best = {a, n, label: (source ? "[src" : "[r") + id + ":" + (j+1) + "@" + (b+1) + "-" + (b+n) + "]"};
       }
       if (edges.left > 0) for (const [side, key] of keys(line).entries()) {
@@ -329,8 +333,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
           consider(hit, a, b, edges);
         }
       }
-      if ((!best || best.n + 32 < line.length) && slots < maxSeeds && shifted.left > 0) {
-        let tries = 48;
+      if ((!best || best.n + minSpan < line.length) && slots < maxSeeds && shifted.left > 0) {
+        let tries = 96;
         anchors(line, (hash, a) => {
           if (best && a >= best.a && a+16 <= best.a+best.n) return;
           for (const {hit,b} of interior.get(hash) || []) {
@@ -346,9 +350,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const left = line.slice(0, best.a), right = line.slice(best.a + best.n);
       if (depth === 2) return left + best.label + right;
       const cut = part => {
-        if (part.length < 56) return part;
+        if (part.length < 42) return part;
         const next = shorten(part, depth + 1);
-        return pieces(next) + 6 < pieces(part) ? next : part;
+        return pieces(next) + 4 < pieces(part) ? next : part;
       };
       return cut(left) + best.label + cut(right);
     }
@@ -370,7 +374,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       index.set(row, found);
     }
     // Bound history scanning independently of the comparison budget.
-    let scan = 98304, rawScan = 98304;
+    let scan = 131072, rawScan = 131072;
     for (let i = (reads?.length || 0) - 1; i >= 0 && scan > 0; --i) {
       const { id, body, original } = reads[i];
       const rows = body.split("\n");
@@ -407,10 +411,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
             size += lines[i+n].length + 1;
             n++;
           }
-          if (size < 20 || (best && n < best.n)) continue;
+          if (size < 12 || (best && n < best.n)) continue;
           // For equal spans, prefer visible text to an original-only range.
           if (best && n === best.n && (source || !best.source)) continue;
-          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 9) continue;
+          if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 7) continue;
           best = { id, j, n, literal, source };
         }
       }
@@ -582,8 +586,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       shorter = best(packed);
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
     }
-    const view = shorter.length + 30 < raw.length &&
-      (binary || pieces(shorter) + 9 < pieces(raw)) ? shorter : null;
+    const view = shorter.length + 24 < raw.length &&
+      (binary || pieces(shorter) + 8 < pieces(raw)) ? shorter : null;
     if (binary && !view) return raw;
     if (!view && raw.length < 512) return raw;
     reads.push({ id, raw, view, binary });

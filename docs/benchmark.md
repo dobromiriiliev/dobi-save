@@ -1,39 +1,51 @@
-# Dobi Save v0.15.0 on 2,116 Codex commands
+# Dobi Save v0.16.0 on 2,537 Codex commands
 
-[Home](../README.md) · [Previous replay](benchmark-v0.14.0.md) · [Research](research.md) · [Measure your own tasks](guide.md)
+[Home](../README.md) · [Previous replay](benchmark-v0.15.0.md) · [Shell matching](display.md) · [Web restoration](automatic.md#numbered-web-and-pdf-results)
 
-**v0.15.0 saved 56,127 more displayed tokens than v0.14.0 across all tools (1.64%).** The 2,116 shell commands accounted for 8,498 of those tokens. Separate web and PDF results accounted for 47,629. A separate excerpt filter stayed fixed in both replays.
+**v0.16.0 saved 39,805 more displayed tokens than v0.15.0 across all tools (1.04%).** Web and PDF responses contributed 32,529 tokens, or 81.72% of that gain. The results containing 2,537 shell commands saved 7,276 tokens (0.29%) compared with v0.15.0. The largest percentage improvement from the upgrade on one shell display was **47.09%**, from 172 to 91 tokens.
 
-## Two ways to count the same sample
+## Same sample, two scopes
 
-There were 3,148 results in 32 fresh Codex sessions. Of those, 1,984 results contained one or more shell commands. The other 1,164 results included web tools. Use the first row to evaluate just the shell commands and the second to compare with earlier full-session totals. The rows overlap.
+The replay covers 32 fresh Codex sessions and 3,657 results. Of those, 2,388 contained one or more shell commands. The remaining 1,269 included web tools. The first row is a subset of the second. There were no qualifying fresh Claude Code sessions.
 
-| Scope | Neither tool, estimated | Recorded with filter | v0.14.0 + filter | v0.15.0 + filter | Upgrade saved | Combined reduction |
+| Scope | Neither tool, estimated | Recorded with excerpt filter | v0.15.0 + filter | v0.16.0 + filter | Combined saved | Combined reduction |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Results containing shell commands | 3,196,836 | 2,758,085 | 2,076,653 | 2,068,155 | 8,498 (0.41%) | 35.31% |
-| All tool results | 4,551,210 | 4,112,459 | 3,431,027 | 3,374,900 | 56,127 (1.64%) | 25.85% |
+| Results containing commands | 3,739,197 | 3,269,957 | 2,486,485 | 2,479,209 | 1,259,988 | **33.70%** |
+| All tool results | 5,137,160 | 4,667,920 | 3,836,819 | 3,797,014 | 1,340,146 | **26.09%** |
 
-For the full sample, v0.15.0 removed 737,559 tokens from the recorded text (17.93%). The other 438,751 tokens of the combined 1,176,310 come from 452 matched excerpt reads. The estimate without either tool adds back only their verified source-to-excerpt deltas. We cannot reconstruct the reads an agent would have chosen with the filter disabled.
+Across the full sample, Dobi Save v0.16.0 removed 870,906 tokens (18.66%) beyond the recorded output. The filter supplied the other 469,240 tokens. The combined rate rose from 25.31% to 26.09%, an increase of 0.77 percentage points using unrounded rates. The estimated baseline without either tool adds back verified differences for 638 excerpt reads. The choices an agent would make with both tools off are unknown.
 
-## What changed
+## Where v0.15.0 still spent tokens
 
-- **Web and PDF results.** v0.14.0 left the labels intact. The [automatic adapter](automatic.md#numbered-web-and-pdf-results) now represents 14,002 line labels in 459 ranges. The 108 verified complete blocks went from 723,197 to 675,568 tokens. Of those, 53 shrank, 55 stayed unchanged and none grew. Every original line was recovered. Citation headers, source records and word limits stayed intact.
-- **Shell output.** The [display helper](display.md) can cite multiple literal spans around edits, reuse shorter dense rows and match more repeated fields. Across 1,144 eligible blocks, the original 1,642,255 tokens fell to 960,823 in v0.14.0 and 952,325 in v0.15.0. Two sessions supplied the entire incremental shell gain.
-- **Tradeoffs.** Compared with v0.14.0, 524 results shrank by 56,580 tokens in total, 2,567 stayed unchanged and 57 grew by a combined 453 tokens. The largest increase was 88 tokens. Nineteen sessions improved and thirteen tied. Two passes per version in reverse order on the second run through the shell helper averaged 15.0 versus 18.7 ms per eligible block. This local Node measurement excludes tool calls, model time and the desktop bridge.
+These categories partition the 3,836,819 displayed tokens remaining under v0.15.0. The replay gives zero new credit for an unchanged or ineligible result.
 
-## Dependence on history
+| Category | v0.15.0 | v0.16.0 | What changed |
+| --- | ---: | ---: | --- |
+| 614 excluded single-command results | 1,120,404 | 1,120,404 | Kept the existing excerpt filter and exclusions intact |
+| 1,271 eligible shell displays | 1,055,053 | 1,047,777 | Matched shorter dense rows and repeated fields, searched further for text shifted by edits |
+| 108 verified complete web displays | 675,568 | 643,039 | Shared repeated passages within one response and removed repeated quote bars |
+| Remaining text outside command results | 674,766 | 674,766 | Left other tools, uncertain or partial web results and surrounding text alone |
+| 503 other command results plus status text for eligible displays | 311,028 | 311,028 | Preserved failures, ambiguous or mixed outputs, already marked results and status text |
 
-| Scenario | v0.14.0 + filter | v0.15.0 + filter | Upgrade saved | Combined reduction |
+**Web and PDF output.** v0.15.0 already grouped 14,002 numbered labels into 459 ranges. v0.16.0 uses a closing delimiter for each range and reuses 218 complete rows and 329 exact spans within the same response. With original line labels, those copies alone saved 18,942 tokens. The remaining 13,587 tokens of the upgrade came from the change in range formatting, including interactions at token boundaries. Of 108 responses, 101 shrank, seven tied and none grew. The original 723,197 tokens fell to 643,039, an 11.08% reduction. Source headers and word limits stayed intact. No web text entered session memory.
+
+**Shell output.** The 1,271 eligible displays started at 1,838,525 tokens. v0.16.0 reduced them by 790,748 tokens (43.01%). Shorter dense matches and a deeper search raised the number of shell references from 7,704 to 9,448. Additional word boundaries help match identifiers with mixed case or digits. The history limit stayed at 384 reads and 3,145,728 UTF-16 units per session. Two sessions accounted for 7,266 of the 7,276 additional shell tokens saved.
+
+**Tradeoffs.** Compared with v0.15.0, 692 results shrank by 40,615 tokens, 2,881 tied and 84 grew by a combined 810 tokens. The largest increase was 69 tokens. Thirty sessions improved, two tied and none grew overall. The local shell helper averaged 16.7 ms per eligible display for v0.15.0 and 23.4 ms for v0.16.0, about 6.7 ms extra. This was a two-pass Node timing check with reversed order on the second pass. It excludes the bridge, tools and model.
+
+## Dependence on session history
+
+| Scenario | v0.15.0 + filter | v0.16.0 + filter | Upgrade saved | Combined reduction |
 | --- | ---: | ---: | ---: | ---: |
-| Retain bounded session history | 3,431,027 | 3,374,900 | 56,127 | 25.85% |
-| Clear history at all 27 compactions | 3,849,943 | 3,797,221 | 52,722 | 16.57% |
-| Reopen every cross-compaction citation | 3,923,871 | 3,877,931 | 45,940 | 14.79% |
-| Strict shell matches only | 3,504,061 | 3,496,781 | 7,280 | 23.17% |
+| Retain bounded history | 3,836,819 | 3,797,014 | 39,805 | 26.09% |
+| Clear history at all 31 compactions | 4,324,088 | 4,286,905 | 37,183 | 16.55% |
+| Reopen every reference across compactions | 4,417,745 | 4,392,440 | 25,305 | 14.50% |
+| Strict shell matches only | 3,963,002 | 3,956,321 | 6,681 | 22.99% |
 
-The main estimate assumes no new lookups. The reopening test charges the text of each span once per occurrence, including repeated ones. It excludes request overhead. The strict test permits only 1,044 exact, single, unclipped helper displays and leaves all other text at recorded size. When all 1,144 shell matches are allowed but web formatting is disabled, v0.15.0 totals 3,422,529 tokens.
+The main replay assumes no extra retrievals. The reopening scenario charges the referenced text once per occurrence, excluding request overhead. v0.16.0 had 5,874 references crossing compactions across 820 results, costing 595,426 tokens under that assumption. v0.15.0 had 4,737 across 782 results, costing 580,926. In this stress test the shell changes alone cost 7,224 additional tokens, while the web improvement kept the overall advantage positive. The strict scenario changes only 1,154 exact, unclipped, single shell helper displays. Each row represents a separate replay or estimate.
 
-## Method and limits
+## Verification and scope
 
-The native Code Mode host replayed recorded visible blocks through both adapters in isolated sessions. Tool stubs supplied inert strings. No historical command or JavaScript ran, and no web request was repeated. One verified completed command and a matching visible block were required for shell replay. Web replay required a single direct call, an intact string display, recognizable source metadata and sufficient display budget. No shell result was also credited as a web result. An independent decoder reconstructed every changed block and the host checked recall or inline expansion. The main v0.14.0 total matched the previous replay exactly.
+The native Codex Code Mode host received inert recorded strings through local tool stubs. No historical shell commands, JavaScript or searches ran. The comparison required one successful verified command with a matching display, or one complete direct web call with intact metadata and sufficient display budget. Shell coverage included 1,237 exact matches and 34 reproducible clipped outputs. The host recovered every changed shell display (1,139 for v0.15.0 and 1,143 for v0.16.0) and every changed web display (53 and 101). An independent decoder verified original text and reference offsets. The v0.15.0 replay reproduced the prior per-result totals exactly.
 
-Token counts use `o200k_base` on visible text, including headers and definitions. This development sample informed the changes. There were no qualifying fresh Claude Code sessions. Changes affect the optional Codex adapter. The figures do not establish a reduction in billed tokens, cache traffic, total task cost or task time. Exact text recovery alone cannot establish model comprehension. Private transcripts and session identifiers are excluded.
+Counts use `o200k_base` on visible output, including labels and definitions. The sample informed development. These numbers estimate displayed text only. Exact recovery does not measure model comprehension, agent retries, billing, cache traffic or total task cost. The changes affect the optional Codex adapter. Claude Code and Python hooks are unchanged.
