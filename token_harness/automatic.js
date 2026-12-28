@@ -175,12 +175,12 @@ function packWebLines(value) {
 
 // Runs in the Code Mode cell. No dynamic evaluation or access to host files.
 // Install before the original module executes, without replacing its promises.
-function automatic(g, skip, budget, style = 0) {
+function automatic(g, skip, budget, style = 0, adaptive = false) {
   const { tools, text, store, load } = g;
   if (typeof tools?.exec_command !== "function" ||
       [text, store, load].some(fn => typeof fn !== "function")) return;
   const original = tools.exec_command;
-  const show = createDisplay({text, store, load}, "automatic", {skip, style});
+  const show = createDisplay({text, store, load}, adaptive ? "automatic-bounded" : "automatic", {skip, style, adaptive});
   let calls = 0, used = false, ready, webCalls = 0, page;
   let remaining = Math.min(budget * 4, 1024 * 1024) - 64;
   function charge(value) {
@@ -242,7 +242,7 @@ function automatic(g, skip, budget, style = 0) {
   }
   function print(value, ...rest) {
     if (!used) charge(value);
-    if (!used && remaining >= 0 && !rest.length && calls === 0 && webCalls === 1 &&
+    if (!adaptive && !used && remaining >= 0 && !rest.length && calls === 0 && webCalls === 1 &&
         typeof value === "string" && value === page) {
       used = true;
       let output = value;
@@ -260,7 +260,7 @@ function automatic(g, skip, budget, style = 0) {
   // arguments or return a transformed result to a JavaScript consumer.
   try {
     const web = tools.web__run;
-    if (typeof web === "function" && !skip.includes("web__run") && !("tuh" in g)) {
+    if (!adaptive && typeof web === "function" && !skip.includes("web__run") && !("tuh" in g)) {
       tools.web__run = function(...args) {
         ++webCalls;
         const promise = web.apply(this, args);

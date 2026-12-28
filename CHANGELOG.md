@@ -1,5 +1,15 @@
 # Release history
 
+## [0.24.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.24.0)
+
+Dobi Save v0.24.0 adds adaptive output filtering in Codex Code Mode and Claude Code. JavaScript keeps the original shell result. The display can fold exact repeated blocks when the estimated saving reaches both 96 tokens and 20%. A separate Claude Code print launcher checks supported integer examples locally.
+
+[Download the zipapp](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save.pyz) and verify it against SHA256SUMS. Preview with `python3 dobi-save.pyz install both --adaptive --dry-run`. Remove the dry-run flag to apply. Refresh the desktop adapter or use the bundled Codex launcher. Review changed hooks in a fresh session.
+
+The [60-session comparison](https://github.com/dobromiriiliev/dobi-save/blob/v0.24.0/benchmarks/v0.24.0/Benchmark.md) measured 5.55% fewer total tokens in Codex and 13.77% fewer in Claude Code with local Qwen4 relative to clean profiles. All 60 answers matched. The test used isolated adaptive profiles and five fixed tasks. The standard installation retains more configuration. Results vary with workload, model and cache state.
+
+[Installation and limitations](https://github.com/dobromiriiliev/dobi-save/blob/v0.24.0/docs/adaptive.md)
+
 ## [0.23.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.23.0)
 
 - Recognize restored Code Mode displays with a few complete literal lines. Search for adjacent rows when common or blank lines hide a longer match.

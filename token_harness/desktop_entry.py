@@ -9,6 +9,20 @@ import sys
 from pathlib import Path
 
 
+def display_env(folder=None):
+    enabled = False
+    if folder and not (folder / "state.json").is_symlink():
+        try:
+            enabled = json.loads((folder / "state.json").read_bytes()).get("adaptive") is True
+        except (OSError, ValueError, AttributeError):
+            pass
+    if enabled or os.getenv("DOBI_SAVE_DISPLAY") == "adaptive":
+        if os.getenv("TOKEN_USE_HARNESS_RAW") or os.getenv("DOBI_SAVE_ADAPTIVE") == "0":
+            return {"DOBI_SAVE_DISPLAY": "raw"}
+        return {"DOBI_SAVE_DISPLAY": "adaptive"}
+    return {}
+
+
 def app_server(args):
     """Match the desktop's stdio server, never a prompt containing its name."""
     i = 0
@@ -73,7 +87,7 @@ def connect(node, host, folder, skips):
     bridge = subprocess.Popen(
         [node, folder / "bridge.cjs", host, json.dumps(skips), str(os.getpid()),
          str(label_style(folder.parent))],
-        env={"PATH": os.defpath, "HOME": "/var/empty"},
+        env={"PATH": os.defpath, "HOME": "/var/empty", **display_env(folder.parent)},
         cwd=folder,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,

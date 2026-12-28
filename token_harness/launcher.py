@@ -14,7 +14,7 @@ from contextlib import ExitStack, contextmanager
 from importlib.resources import files
 from pathlib import Path
 
-from .desktop_entry import label_style
+from .desktop_entry import label_style, display_env
 from .installer import FOLDER, parse, profile, read, validate_skips
 
 HELP = """Usage: dobi-save codex [exec] [Codex client options] [prompt]
@@ -25,6 +25,8 @@ Requires macOS or Linux, Node 20+ and a Codex build with app-server
 Uses the current profile, exclusions and permissions. No install required.
 For regular Codex, start codex directly. Use codex [exec] --help for flags.
 """
+
+
 
 
 def exclusions():
@@ -144,7 +146,7 @@ def launch(args):
                 [node, root / "bridge.cjs", host, json.dumps(skip), "0",
                  str(label_style(profile("codex")[0] / FOLDER))],
                 cwd=root,
-                env={"HOME": str(root), "PATH": os.defpath},
+                env={"HOME": str(root), "PATH": os.defpath, **display_env(profile("codex")[0] / FOLDER)},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 start_new_session=True,

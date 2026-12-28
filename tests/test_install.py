@@ -42,6 +42,23 @@ class Profiles(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return result.stdout + result.stderr
 
+    def test_adaptive_migration(self):
+        self.env["SHELL"] = "/bin/zsh"
+        self.cli("install", "both", "--hooks-only", "--skip-command", "token-lens")
+        self.cli("install", "both", "--adaptive")
+        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
+        for file in (self.config, self.hooks):
+            groups = json.loads(file.read_bytes())["hooks"]["PostToolUse"]
+            self.assertEqual(len(groups), 1)
+            self.assertIn("token-lens", groups[0]["hooks"][0]["command"])
+        self.cli("install", "both")
+        self.assertEqual(self.cli("status", "both").count("adaptive filter enabled"), 2)
+        self.cli("install", "both", "--no-adaptive")
+        self.assertNotIn("adaptive filter enabled", self.cli("status", "both"))
+        self.cli("uninstall", "both")
+        self.assertFalse(self.hooks.exists())
+        self.assertFalse(self.config.exists())
+
     def test_display_helper_from_zip_and_source(self):
         original = (ROOT / "token_harness" / "display.js").read_text()
         self.assertEqual(self.cli("display-helper"), original)

@@ -2,13 +2,13 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.23.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.24.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-In a [replay of 3,869 commands](docs/benchmark-v0.23.0.md), **Dobi Save v0.23.0 and Dobi Token Lens saved 1,504,486 displayed tokens (24.24%)** against the estimated baseline without either tool. Upgrading Dobi Save from v0.22.0 saved **28,880 more tokens (0.61%)** with Lens held constant. One session drove most of the gain. [Compare results with and without it](#benchmarks).
+**New in v0.24.0** · [Adaptive filtering](#adaptive-installation) compresses repetitive output at the final Code Mode display and keeps the full result available to JavaScript. Claude Code gets a local Bash filter and an optional integer checker for print sessions.
 
-**New in v0.23.0** · Codex can reuse more of a previous display. Both clients can trim redundant Ollama excerpts, reuse matching selections and retrieve approved project notes. [Google Drive for desktop](#project-memory-and-google-drive-for-desktop) can exchange notes between project directories on macOS.
+In [60 fresh sessions](#benchmarks), the adaptive profiles used **5.55% fewer total tokens in Codex** and **13.77% fewer in Claude Code** than clean profiles. All six groups scored 10/10 on the five tasks, each run twice. Claude Code used local Qwen4. Results depend on profile and workload.
 
 | What you want | Where to start |
 | --- | --- |
@@ -22,7 +22,19 @@ In a [replay of 3,869 commands](docs/benchmark-v0.23.0.md), **Dobi Save v0.23.0 
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+
+### Adaptive installation
+
+Use this option to switch the existing managed filter in place or install it for the first time.
+
+```sh
+python3 dobi-save.pyz install both --adaptive --dry-run
+python3 dobi-save.pyz install both --adaptive
+python3 dobi-save.pyz status both
+```
+
+For Codex, refresh the [desktop adapter](#codex-code-mode) or start with `python3 dobi-save.pyz codex`. Adaptive mode removes the legacy nested pre-hook so that only the display adapter handles nested reads. Restart the desktop app after upgrading. Review changed user hooks in both clients. Use `install both --no-adaptive` to return to the standard filter. Existing exclusions are retained. [Decision rules, raw mode and Claude print checks](docs/adaptive.md)
 
 ### Both clients
 
@@ -64,7 +76,7 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.23.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.24.0
 dobi-save install both
 dobi-save status both
 ```
@@ -203,6 +215,23 @@ Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`.
 Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
 
 ## Benchmarks
+
+### v0.24.0 on 60 fresh sessions
+
+Each profile ran the same five tasks twice per client. Totals include cached and fresh input plus output. Current means the existing personal profile with v0.23.0 and its other integrations.
+
+| Client | Clean | Current | Adaptive | Saved vs clean | Saved vs current |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Codex · GPT-6.3 Astra | 247,174 | 335,324 | **233,459** | 5.55% | 30.38% |
+| Claude Code · local Qwen4 | 81,299 | 93,817 | **70,106** | 13.77% | 25.27% |
+
+Codex took 72.0 seconds adaptive versus 74.9 clean and 70.0 current. Claude Code took 49.0 seconds adaptive versus 45.7 clean and 53.6 current. Both clients used slightly more tokens on the Python tasks than clean. Repetitive logs accounted for the savings.
+
+Adaptive ran last in disposable profiles with the Codex display bridge or the Claude print launcher. Comparing with current also measures the removal of unrelated profile context. The persistent installer retains those settings and uses a conservative ASCII estimate for Bash. Hosted Claude was outside this test.
+
+The queue log alone shrank from 5,270 to 42 estimated tokens in a separate JavaScript display replay. Expanding the repeat markers recovered the complete input. This ratio applies only to that display.
+
+[Method and timing](benchmarks/v0.24.0/Benchmark.md) · [All 60 answers](benchmarks/v0.24.0/Runs.csv) · [Reproduce the display check](benchmarks/v0.24.0/README.md)
 
 ### v0.23.0 on 3,869 recorded commands
 

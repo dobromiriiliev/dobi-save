@@ -6,11 +6,11 @@ const { Duplex, Transform } = require("node:stream");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-function preload(skip, budget = 10000, style = 0) {
+function preload(skip, budget = 10000, style = 0, adaptive = process.env.DOBI_SAVE_DISPLAY === "adaptive") {
   const source = name => readFileSync(join(__dirname, name), "utf8");
   return Buffer.from("try{(function(global,module){\n" + source("display.js") +
     "\n" + source("automatic.js") + "\nautomatic(global," + JSON.stringify(skip) +
-    "," + budget + "," + ([1, 2, 11, 12].includes(style) ? style : 0) + ");})(globalThis);}catch{}\n");
+    "," + budget + "," + ([1, 2, 11, 12].includes(style) ? style : 0) + "," + Boolean(adaptive) + ");})(globalThis);}catch{}\n");
 }
 
 function varint(n) {
@@ -127,7 +127,7 @@ function relay(socket, host, prefix) {
 
 function serve(host, skip, owner, style) {
   const standard = preload(skip, 10000, style);
-  const prefix = budget => budget == null || budget === 10000 ? standard : preload(skip, budget, style);
+  const prefix = process.env.DOBI_SAVE_DISPLAY === "raw" ? Buffer.alloc(0) : budget => budget == null || budget === 10000 ? standard : preload(skip, budget, style);
   const server = http2.createServer();
   // The app-server multiplexes its sessions on one HTTP/2 connection.
   // A reconnect always gets a fresh native host with empty session stores.

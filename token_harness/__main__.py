@@ -31,12 +31,18 @@ def report(data):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["adaptive-claude"]:
+        from .integer_check import launch as checked
+        return checked(argv[1:])
+    if argv[:1] == ["adaptive"]:
+        from .adaptive import main as choose
+        return choose(argv[1:])
     if argv[:1] == ["codex"]:
         from .launcher import main as launch
 
         return launch(argv[1:])
     cli = argparse.ArgumentParser(prog="dobi-save", description=__doc__)
-    cli.add_argument("--version", action="version", version="Dobi Save 0.23.0")
+    cli.add_argument("--version", action="version", version="Dobi Save 0.24.0")
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
     from . import budget, desktop, focus, local, memory, ollama_setup, retrieve

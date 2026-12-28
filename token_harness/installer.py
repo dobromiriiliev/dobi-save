@@ -67,6 +67,8 @@ def add_commands(commands):
                 default=None,
                 help="reuse exact visible rows in the current local session (default on)",
             )
+            parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction,
+                                default=None, help="gate Bash results and use display-only Code Mode filtering")
             adapter = parser.add_mutually_exclusive_group()
             adapter.add_argument(
                 "--code-mode",
@@ -395,7 +397,12 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips, reuse):
         "zsh",
     )
     if args.cmd == "install":
-        if args.code_mode is not None:
+        if state.get("adaptive"):
+            if args.code_mode is not None:
+                raise ValueError("Choose --no-adaptive before changing legacy Code Mode hooks")
+            state.pop("code_mode_disabled", None)
+            enabled = False
+        elif args.code_mode is not None:
             state["code_mode_disabled"] = not args.code_mode
             enabled = args.code_mode
         elif not enabled:
@@ -559,6 +566,13 @@ def plan(client, args):
         raise ValueError(f"Invalid reuse or adapter state at {folder}")
     if install and args.session_reuse is not None:
         reuse = args.session_reuse
+    if install and getattr(args, "adaptive", None) is not None:
+        state["adaptive"] = args.adaptive
+    if state.get("adaptive"):
+        if client == "codex" and not reuse:
+            raise ValueError("Adaptive display requires session reuse. Choose --no-adaptive or --session-reuse.")
+        source = source[:source.index(b"def main():")] + files("token_harness").joinpath("adaptive_hook.py").read_bytes()
+        print(f"{client}: adaptive filter enabled")
     adapter = []
     if client == "codex":
         adapter = plan_adapter(folder, hooks, state, args, interpreter, skips, reuse)

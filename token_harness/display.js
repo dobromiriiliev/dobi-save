@@ -760,10 +760,66 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     return "[tuh:read " + id + "]\n" + (view || raw);
   }
 
+  // o200k_base never joins two whitespace-separated alphanumeric
+  // words in one pre-token. Each contributes at least one token.
+  // Every ASCII byte costs at most one token, including display labels.
+  function repeatedBlocks(raw) {
+    if (raw.includes("[tuh:repeat") || raw.includes("[tuh:end]")) return raw;
+    const rows = raw.split("\n"), result = [];
+    for (let i = 0; i < rows.length;) {
+      let best = 0, width, count;
+      for (let w = 1; w <= 16 && i + w * 3 <= rows.length; ++w) {
+        if (rows[i] !== rows[i+w]) continue;
+        let end = i + w;
+        while (end < rows.length && rows[end] === rows[end-w]) end++;
+        const n = Math.floor((end-i)/w);
+        if (n >= 3 && (n-1)*w > best) {
+          width = w; count = n; best = (n-1)*w;
+        }
+      }
+      if (!best) { result.push(rows[i++]); continue; }
+      result.push("[tuh:repeat " + count + " times]", ...rows.slice(i,i+width), "[tuh:end]");
+      i += count * width;
+    }
+    return result.join("\n");
+  }
+
+  function profitable(raw, rendered) {
+    if (raw.length < 1024 || raw === rendered ||
+        /[^\x00-\x7f]/.test(raw) || /[^\x00-\x7f]/.test(rendered)) return false;
+    const lower = (raw.match(/(?:^|\s)[a-zA-Z0-9]+/g) || []).length;
+    const upper = rendered.length + 8;
+    return lower - upper >= 96 && upper * 5 <= lower * 4;
+  }
+
   function show(command, result) {
     if (!result || typeof result.output !== "string") throw new TypeError("Expected a shell result");
     let output;
-    try { output = format(command, result); }
+    try {
+      if (!options.adaptive) output = format(command, result);
+      else {
+        // Stage the new read. A rejected label must never be cited later.
+        let pending;
+        output = result.output;
+        if (output.length >= 1024 && output.length <= 65536) {
+          const candidate = createDisplay({
+            load, store: (k, value) => { pending = [k, value]; },
+            text: view => {
+              if (!pending) return;
+              const blocks = repeatedBlocks(result.output);
+              if (blocks.length < view.length && profitable(result.output, blocks)) {
+                // Self-contained. Do not index unshown candidates.
+                output = blocks;
+              } else if (profitable(result.output, view)) {
+                store(...pending);
+                output = view;
+              }
+            }
+          }, scope, {...options, adaptive: false});
+          candidate(command, result);
+        }
+      }
+    }
     catch { output = result.output; } // Storage unavailable. Print the original.
     try { text(output); }
     catch (error) {
