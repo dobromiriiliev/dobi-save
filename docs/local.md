@@ -2,11 +2,17 @@
 
 Use `local` when a particular question matters more than reading the entire file. This optional command works from the shell in Codex or Claude Code. It prints original excerpts, line counts and explicit gaps. The Bash hooks run independently. An optional prompt hook can select lines automatically. Keep the original file available for follow-up.
 
+## Changes in v0.23.0
+
+Use the [v0.23.0 archive](project-memory.md#start-from-this-build) for these features. Automatic lookups retain the strongest text match, the top model suggestion and relevant continuation within the byte budget. Additional blocks must add terms or exact symbols. The selector skips identical blocks and considers at most four distinct context blocks alongside pinned lines and diagnostics. Check the original file when missing context matters.
+
+The prompt hook can reuse matching selections in the same directory for seven days. Explicit project memory questions can return locally approved notes. Read [project memory and Drive controls](project-memory.md) before enabling the prompt hook on a shared machine.
+
 ## Automatic prompt lookups
 
 **Automatic lookups can read a file before file-tool approval.** Selected lines can reach your chat provider. Sensitive-data filters can miss secrets.
 
-Use the [v0.22.0 download](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) with Python 3.10+ on macOS or Linux. Install Ollama on an absolute PATH and choose a tag already present in `ollama list`. No command here downloads weights.
+Use the [v0.23.0 download](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/dobi-save.pyz) with Python 3.10+ on macOS or Linux. Install Ollama on an absolute PATH and choose a tag already present in `ollama list`. No command here downloads weights.
 
 ```sh
 python3 dobi-save.pyz ollama auto both --model granite3.3:8b --dry-run

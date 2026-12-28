@@ -1,5 +1,14 @@
 # Release history
 
+## [0.23.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.23.0)
+
+- Recognize restored Code Mode displays with a few complete literal lines. Search for adjacent rows when common or blank lines hide a longer match.
+- Reuse exact dictionary definitions from earlier reads. Resolve a slot with `tuh.definition` and restore the full visible source with `tuh.recall`.
+- Trim redundant automatic Ollama excerpts while keeping pinned diagnostics and source anchors. Recheck the current source before reusing a previous selection.
+- Add [project notes and optional Google Drive for desktop sync](docs/project-memory.md) for Codex and Claude Code. Review imported notes locally before use.
+- The [paired replay](docs/benchmark-v0.23.0.md) saved another 28,880 displayed tokens across all sessions and 2,086 outside X2. File and memory lookups did not trigger on the historical prompts.
+- Refresh the adapter and optional prompt hook from this build to enable these features. Review changed commands before trusting them. Bash hooks keep their existing behavior.
+
 ## [0.22.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.22.0)
 
 - Extend automatic lookups in Codex and Claude Code to explicit line anchors, stack locations, short explanations and additional setup or failure questions. The same file limits and sensitive-data checks apply.

@@ -36,7 +36,8 @@ def add_commands(group):
 def bundle():
     out = io.BytesIO()
     with ZipFile(out, "w") as archive:
-        for name, source in (("__main__.py", "prompt.py"), ("local.py", "local.py")):
+        for name, source in (("__main__.py", "prompt.py"), ("local.py", "local.py"),
+                             ("memory.py", "memory.py")):
             archive.writestr(ZipInfo(name), files("token_harness").joinpath(source).read_bytes())
     return out.getvalue()
 
@@ -134,7 +135,8 @@ def manage(args):
     if args.operation == "auto":
         print("Prompt hooks may read one named file, README.md for project setup questions, "
               "or build.log or test.log for failure questions before file-tool approval. "
-              "Selected lines enter the chat. Avoid sensitive profiles.")
+              "Selected lines and matching approved project notes can enter the chat. "
+              "Local ranking IDs are cached for seven days. Avoid sensitive profiles.")
     fit = args.operation == "auto" and not getattr(args, "no_calibration", False)
     if fit:
         print("Test labels and repeated displays with fixed local Ollama examples if needed.")

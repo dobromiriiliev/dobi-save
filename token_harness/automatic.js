@@ -226,7 +226,18 @@ function automatic(g, skip, budget, style = 0) {
     const encoded = ready.output;
     const payload = encoded.replace(/^Warning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n/, "")
                            .replace(/…\d+ tokens truncated…/, "");
-    if (payload.includes(" ") || payload.split(match[3], 9).length < 9) return false;
+    if (payload.split(match[3], 9).length < 9) return false;
+    // stderr can interleave complete, unconverted lines. Allow a bounded
+    // number only when each is wholly literal. Mixed rows remain ambiguous.
+    if (payload.includes(" ")) {
+      let literal = 0, converted = 0;
+      for (const row of payload.split("\n")) {
+        if (row.includes(" ")) {
+          if (row.includes(match[3]) || row.length > 512 || ++literal > 8) return false;
+        } else if (row.includes(match[3])) converted++;
+      }
+      if (converted < 3 || literal > converted) return false;
+    }
     return encoded.replaceAll(match[3], " ") === value;
   }
   function print(value, ...rest) {
@@ -266,7 +277,7 @@ function automatic(g, skip, budget, style = 0) {
   } catch {} // Some hosts expose only a subset of tools.
   if (!("tuh" in g)) g.tuh = Object.freeze({
     rawText, restoreWeb: restoreWebLines, canonical: show.canonical,
-    search: show.search, evidence: show.evidence,
+    search: show.search, evidence: show.evidence, definition: show.definition,
     recall: show.recall, view: show.view, rows: show.rows, slice: show.slice,
     source: show.source, sourceSlice: show.sourceSlice, clear: show.clear
   });

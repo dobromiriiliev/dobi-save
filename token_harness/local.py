@@ -158,7 +158,7 @@ def terms(text):
 
 
 def select(text, query, limit, keep, rank, *, label="", restricted_fallback=False,
-           omit=frozenset(), source=False, anchor=None):
+           omit=frozenset(), source=False, anchor=None, focused=False):
     """Only original text can reach stdout. Count all annotations in the budget."""
     if (not text or len(text.encode()) > MAX_INPUT or
             re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text) or "\r" in text.replace("\r\n", "")):
@@ -253,7 +253,28 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
     # Keep the continuation when a code definition crosses a window
     # boundary. Prioritize the model's top result over extra context.
     nearby = [anchors[0] + 6] if source and anchors and anchors[0] + 6 in blocks else []
-    for first in dict.fromkeys(anchors + picks[:1] + nearby + picks[1:]):
+    order = list(dict.fromkeys(anchors + picks[:1] + nearby + picks[1:]))
+    if focused:
+        # Keep the anchor, strongest model proposal and source continuation.
+        # Charge extra context only when it covers a new query term or a
+        # previously missing exact symbol. Always preserve pinned diagnostics.
+        if any(type(i) is not int or i not in blocks for i in order):
+            raise ValueError("invalid source block")
+        seen, covered, chosen = set(), set(), []
+        for first in order:
+            body = blocks[first]
+            fingerprint = body.strip()
+            evidence = (words & terms(body)) | {s for s, pat in zip(symbols, exact) if pat.search(body)}
+            if fingerprint in seen or (chosen and first not in nearby + picks[:1]
+                                       and not (evidence - covered)):
+                continue
+            seen.add(fingerprint)
+            covered.update(evidence)
+            chosen.append(first)
+            if len(chosen) >= 4:
+                break
+        order = chosen
+    for first in order:
         if type(first) is not int or first not in blocks:
             raise ValueError("invalid source block")
         candidate = selected.union(i for i in range(first - 1, min(first + 5, len(rows))) if i not in omit)
@@ -334,7 +355,7 @@ def run(args):
 
     label = f" via {model}" if args.auto and not args.model else ""
     result = select(value, args.query, args.limit_bytes, args.keep, rank, label=label,
-                    restricted_fallback=args.auto and not args.model)
+                    restricted_fallback=args.auto and not args.model, focused=args.auto)
     sys.stdout.buffer.write(result.encode())
     return 0
 

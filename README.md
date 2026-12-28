@@ -2,11 +2,13 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.22.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.23.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-In a [replay of 3,869 commands](docs/benchmark-v0.22.0.md), **v0.22.0 with Dobi Token Lens saved 1,475,606 displayed tokens (23.78%)** against the estimated baseline without either tool. Of that total, the upgrade from v0.21.0 accounted for **451,964 tokens (8.72%)** with Lens held constant. One Codex session accounted for 99.89% of that improvement. [See how the results vary by workload](#benchmarks).
+In a [replay of 3,869 commands](docs/benchmark-v0.23.0.md), **Dobi Save v0.23.0 and Dobi Token Lens saved 1,504,486 displayed tokens (24.24%)** against the estimated baseline without either tool. Upgrading Dobi Save from v0.22.0 saved **28,880 more tokens (0.61%)** with Lens held constant. One session drove most of the gain. [Compare results with and without it](#benchmarks).
+
+**New in v0.23.0** · Codex can reuse more of a previous display. Both clients can trim redundant Ollama excerpts, reuse matching selections and retrieve approved project notes. [Google Drive for desktop](#project-memory-and-google-drive-for-desktop) can exchange notes between project directories on macOS.
 
 | What you want | Where to start |
 | --- | --- |
@@ -14,12 +16,13 @@ In a [replay of 3,869 commands](docs/benchmark-v0.22.0.md), **v0.22.0 with Dobi 
 | Compact repeated Bash output in either client | [Install the hooks](#install) |
 | Shorten Codex Code Mode displays while retaining the original JavaScript result | [Use the desktop or CLI adapter](#codex-code-mode) |
 | Answer a focused file question from original lines | [Enable automatic Ollama lookups](#set-up-ollama) |
+| Share reviewed project notes between Codex and Claude Code | [Set up local memory or Google Drive](#project-memory-and-google-drive-for-desktop) |
 | Run a whole CLI session on a local model | [Launch a local chat](#run-a-local-chat) |
 | Measure your own workload | [Audit local files](#audit-your-own-logs) · [Compare paired runs](#measure-token-use-offline) |
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
 
 ### Both clients
 
@@ -61,17 +64,17 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.22.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.23.0
 dobi-save install both
 dobi-save status both
 ```
 
 From a source checkout use `python3 -m token_harness` or run `python3 scripts/build_zipapp.py` and use `python3 dist/dobi-save.pyz`. The previous CLI name `token-use-harness` still works.
 
-**Upgrading from v0.21.0**
+**Upgrading from v0.22.0**
 
 1. Use the new application for `install both --dry-run`, then `install both`. Existing exclusions are preserved. If you use [automatic lookup](#automatic-file-questions), repeat `ollama auto both` with your existing model options. If you use the [desktop adapter](#codex-code-mode), refresh it separately.
-2. Start fresh sessions. Review both Codex Bash commands and, if enabled, `UserPromptSubmit`. The nested pre-hook’s identifier changes when the shared filter changes. Check the corresponding Claude Code entries.
+2. Review the changed `UserPromptSubmit` command in Codex and Claude Code if you use automatic lookup. The v0.22.0 Bash hook commands are unchanged for the same settings. Restart the clients so new sessions use the updated hook and adapter.
 3. Run `status both` and, if enabled, `ollama auto-status both`. [Test a real session](docs/install.md#see-it-work-in-a-session) after the installation checks pass.
 
 Already use an excerpt tool? Add `--skip-command log-slicer` to the install command, substituting the executable’s name. Repeat the flag for every tool to exclude. For one literal read, append `# token-use-harness:raw` to the original shell command. [Installation, activation and removal](docs/install.md)
@@ -106,6 +109,8 @@ python3 dobi-save.pyz ollama auto-status both
 ```
 
 Review `UserPromptSubmit` in each client and grant trust in Codex after inspection. Start fresh sessions in a non-sensitive project. Try a question above, or ask “In dispatch.log, what is the retry destination for the heliotrope job?” The file must be larger than 4 KiB and no larger than 256 KiB. Missing or unsuitable files leave the chat unchanged.
+
+Automatic lookups now skip duplicate passages and keep up to four distinct context blocks alongside pinned evidence. Matching block selections can be reused in the same directory for seven days. The hook checks the current file, query, model tag and candidate blocks each time. [Cache details and controls](docs/project-memory.md#local-ollama-selection-cache)
 
 **Setup checks.** Ollama compares three label formats on fixed examples. If a shorter format preserves all seven numeric fields, a second test checks a repeated lookup with a changed value. Both presentations must return five correct fields and the compact one must save at least four local prompt tokens. A passing profile enables shorter line ranges in both clients and [verified space restoration in Code Mode](docs/automatic.md#restored-spaces-in-code-mode). The hooks and adapter apply these rules without a model call per command. [How calibration works](docs/local.md#repeated-lookups-in-v0220)
 
@@ -163,31 +168,71 @@ python3 dobi-save.pyz chat claude --model qwen4:latest -q 'What does a process e
 
 Choose one command. Omit `-q` to open the interactive client. The temporary server stops when the client exits. Normal sessions retain their original providers. The local launch routes model inference through Ollama. Client tools, permissions, history and network access still apply. The one-shot Codex path skips apps, plugins, memory reads and subagents to reduce startup context. [Client behavior and limits](docs/local.md#run-a-client-on-a-local-model)
 
+## Project memory and Google Drive for desktop
+
+Codex and Claude Code can use the same approved notes when opened in the same working directory. Use project memory for decisions, preferences, test results and handoffs. The local commands work on macOS and Linux without a model. The [optional prompt hook](#automatic-file-questions) can bring matching notes into a fresh chat.
+
+### Save a local note
+
+Start in the folder containing the download. Use the same project directory for subsequent commands.
+
+```sh
+APP="$PWD/dobi-save.pyz"
+cd /path/to/project
+python3 "$APP" memory add decision "The replay benchmark reports unusually large sessions separately."
+python3 "$APP" memory find "replay benchmark"
+```
+
+With the prompt hook enabled, open a fresh session and ask **“What does project memory say about the replay benchmark?”** The hook looks for at least two matching words and can add up to two approved notes. It labels them as untrusted. Verify important details against current sources.
+
+### Exchange notes on macOS
+
+Open Google Drive for desktop and confirm the intended account in Finder. Choose a private folder. Replace the example account and project name below on each participating Mac or checkout.
+
+```sh
+python3 "$APP" memory connect --account name@example.org --project example-project
+python3 "$APP" memory status
+python3 "$APP" memory add workflow "Run the release tests before packaging." --days 30 --share
+python3 "$APP" memory sync
+```
+
+Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`. The desktop app handles cloud transfer. On a receiving checkout, connect to the same account and project. Run `memory sync`, then `memory review`. Read each note before running `memory approve FULL_RECORD_ID`. Notes remain available locally when Drive is offline.
+
+**What leaves your machine?** Only notes explicitly queued with `--share` are sent by normal sync. They are plain JSON. Avoid secrets, raw code, transcripts and command output. The chat provider can receive matching note text. No Drive permissions change. Ranking fingerprints and block IDs stay local unless you request `memory sync --rankings`. Imported rankings can affect selected lines. Use that option only in a trusted space.
+
+Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
+
 ## Benchmarks
 
-### v0.22.0 on 3,869 recorded commands
+### v0.23.0 on 3,869 recorded commands
 
-Both versions ran with automatic Ollama and Dobi Token Lens enabled. The estimated baseline removes both Dobi Save and Dobi Token Lens. The last column measures the change from v0.21.0.
+Both releases used the same Token Lens exclusions and automatic Ollama setup. The estimated baseline removes both Dobi Save and Dobi Token Lens. Each percentage uses the corresponding comparison column as its denominator.
 
-| Client | Commands | Neither tool, estimated | v0.21.0 | v0.22.0 | Saved by upgrade |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Codex | 3,866 | 6,203,103 | 5,179,583 | 4,727,619 | 451,964 |
-| Claude Code | 3 | 2,825 | 2,703 | 2,703 | 0 |
-| **Combined** | **3,869** | **6,205,928** | **5,182,286** | **4,730,322** | **451,964** |
+| Sample | Commands | Neither tool, est. | v0.22.0 | v0.23.0 | Saved vs neither | Saved vs v0.22.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **All sessions** | **3,869** | **6,205,928** | **4,730,322** | **4,701,442** | **1,504,486 (24.24%)** | **28,880 (0.61%)** |
+| Without X2 | 3,114 | 5,016,266 | 4,074,650 | 4,072,564 | 943,702 (18.81%) | 2,086 (0.0512%) |
+| X2 alone | 755 | 1,189,662 | 655,672 | 628,878 | 560,784 (47.14%) | 26,794 (4.09%) |
+| Codex | 3,866 | 6,203,103 | 4,727,619 | 4,698,739 | 1,504,364 (24.25%) | 28,880 (0.61%) |
+| Claude Code | 3 | 2,825 | 2,703 | 2,703 | 122 (4.32%) | 0 (0.00%) |
 
-**Where the savings came from.** One helper restored spaces before printing output, so v0.21.0 missed repeated text. Code Mode now checks the entire conversion before reusing prior text. It preserves the original result for JavaScript. This change saved **451,412 tokens**, including later reuse. Shorter numbered headings saved **552**. Across 4,687 results, 585 shrank, 4,095 stayed the same and seven grew by a combined 109 tokens.
+**One Codex session, X2, supplied 92.78% of the upgrade savings.** It was the only session that used a particular space conversion before printing shell results. The new adapter recognized 22 more of those results. Outside X2, reusing dictionary definitions contributed 1,845 of the 2,086 additional tokens saved.
 
-- **Overall** the combined saving was **23.78%**. Keeping Lens in the baseline instead gives an estimated 1,412,180 tokens saved by Dobi Save (22.99%).
-- **Concentration matters.** One 755-command Codex session saved 44.89% against neither tool. Across the other 3,114 commands, upgrading from v0.21.0 saved 519 tokens (0.01%). Three Claude Code commands are too few to estimate typical savings.
-- **Best single result** fell from 3,340 tokens to 45 (98.65%) using four checked references to earlier text. It had no upstream clipping.
+| Source of additional savings | All sessions | Without X2 |
+| --- | ---: | ---: |
+| Recognizing restored shell output alongside literal lines | 25,680 | 0 |
+| Matching longer passages after blank or common lines | 663 | 241 |
+| Reusing exact dictionary definitions | 2,537 | 1,845 |
 
-The replay uses `o200k_base` for displayed text and result metadata. It excludes other chat traffic, caching, local inference and billing. This sample informed development.
+The largest single upgrade reduced one result from 3,797 to 246 tokens (93.52%). Across all 24 sessions, seven improved and 17 stayed level. The median session saved zero additional tokens. Only three Claude Code commands were available.
 
-### Did the automatic file lookup help?
+### Did automatic Ollama or memory help?
 
-None of the 44 recorded inputs qualified for file lookup, so the replay assigns it **zero tokens saved**. In separate tests with synthetic files and local models, each client’s v0.22.0 hook returned the required line on **7 of 7** questions, up from 1 of 7 with v0.21.0. An excerpt saves context only when it replaces a more expensive read.
+None of the 44 historical prompts triggered either lookup, so both contributed **zero** to this replay. In a separate synthetic test, each client returned all seven target lines. The new hook reduced injected text from 1,871 to 1,313 tokens per client (**29.82%**). An excerpt can still increase total usage if the assistant reads the full file afterward.
 
-[Method and verification](docs/benchmark-v0.22.0.md) · [Earlier 2,828-command replay](docs/benchmark-v0.21.0.md) · [Measure your own workload](#measure-token-use-offline)
+The replay counts 4,687 visible results and metadata with `o200k_base`. This development sample helped shape the implementation. It excludes other chat traffic, caching, local inference and billing. All 2,453 compacted reads passed exact recall checks.
+
+[Full method and results](docs/benchmark-v0.23.0.md) · [Previous comparison](docs/benchmark-v0.22.0.md) · [Measure your own workload](#measure-token-use-offline)
 
 ### Why savings vary by workload
 
@@ -200,6 +245,8 @@ The more of a result that repeats, the more room there is to save. If little rep
 ## Codex Code Mode
 
 The adapter compares whole rows, references to earlier text and a combination of references and [local phrase definitions](docs/display.md#local-phrase-definitions). It chooses the display with the lowest estimated cost. On supported builds the adapter reduces displayed results while JavaScript retains the original output. Use `tuh.recall(2)` to recover a complete earlier read.
+
+When a dictionary entry reads `&B=[d7:A]|`, it reuses the text of slot A from read 7. Inspect that text with `tuh.definition(7, "A")`. Dictionary references stay in the current session. [Display rules](docs/automatic.md#restored-spaces-in-code-mode)
 
 For a single CLI session on macOS or Linux, run `python3 dobi-save.pyz codex`. For a compatible macOS desktop installation, preview the change before enabling it.
 
@@ -282,6 +329,8 @@ Each worker handles one complete file. That keeps a repeated block together even
 | Test installed filters with synthetic data | `python3 dobi-save.pyz status` |
 | Add guidance to an existing hooks-only profile | `python3 dobi-save.pyz install --with-guidance` |
 | Clear exclusions | `python3 dobi-save.pyz install --clear-skips` |
+| Stop Drive exchange for the current directory | `python3 dobi-save.pyz memory disconnect` |
+| Clear cached project rankings | `python3 dobi-save.pyz memory clear-cache` |
 | Remove automatic prompt lookups | `python3 dobi-save.pyz ollama auto-remove both` |
 | Remove the separate Ollama lookup helpers and instructions | `python3 dobi-save.pyz ollama remove both` |
 | Remove only Claude Code Bash hooks and their standard guidance | `python3 dobi-save.pyz uninstall claude` |
@@ -290,7 +339,7 @@ Each worker handles one complete file. That keeps a repeated block together even
 
 ### Privacy and troubleshooting
 
-For eligible output, the Bash hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The Bash hooks write no separate history and make no network requests. The optional [Code Mode bridge](docs/automatic.md#local-transport) uses an unauthenticated loopback port on this computer. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets. The optional [Ollama prompt hook](docs/local.md#automatic-prompt-lookups) can read a file before interactive tool approval and include excerpts in the chat.
+For eligible output, the Bash hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The Bash hooks write no separate history and make no network requests. The optional [Code Mode bridge](docs/automatic.md#local-transport) uses an unauthenticated loopback port on this computer. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets. The optional [Ollama prompt hook](docs/local.md#automatic-prompt-lookups) can read a file before interactive tool approval and include excerpts or approved notes in the chat. Removing hooks leaves [project memory](docs/project-memory.md#controls-and-removal) on disk.
 
 - **No visible change?** Run `status`, verify the hook in a new session and try [the synthetic log](docs/install.md#see-it-work-in-a-session). The terminal panel may display the full log while the model gets the short version.
 - **Using another Bash hook?** Check its behavior before combining result replacements. Exclude commands it already handles. Per-project or managed policies can also affect activation.

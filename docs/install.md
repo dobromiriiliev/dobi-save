@@ -11,10 +11,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.22.0 dobi-save install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.23.0 dobi-save install
 ```
 
-**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.22.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.23.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.23.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 dobi-save.pyz install --dry-run
@@ -42,7 +42,7 @@ python3 dobi-save.pyz status
 
 ## Optional Ollama setup
 
-For an [upgrade to v0.22.0](../README.md#installing-from-source-or-upgrading), refresh your existing Bash hooks and run `ollama auto` again with your preferred model options if automatic lookup is enabled. Refresh the desktop adapter separately if you use it. Review all three changed Codex commands. The pre-hook identifier also depends on the shared filter.
+For an [upgrade to v0.23.0](../README.md#installing-from-source-or-upgrading), refresh your existing Bash hooks and run `ollama auto` again with your preferred model options if automatic lookup is enabled. Refresh the desktop adapter separately if you use it. For an upgrade from v0.22.0 with the same options, review the changed prompt hook in both clients. Bash hook commands are unchanged. See [Google Drive for desktop and project memory](project-memory.md) for optional note exchange.
 
 Optional [automatic prompt lookups](local.md#automatic-prompt-lookups) can read one named file, including a line such as `bridge.ts:148`. Certain setup or failure questions can read the working directory’s `README.md`, `build.log` or `test.log` before file-tool approval. Read the privacy and calibration notes before enabling this feature. The command `ollama auto-remove both` removes this feature separately. Shell hook removal leaves it enabled.
 

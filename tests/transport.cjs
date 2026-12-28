@@ -68,6 +68,13 @@ async function skip(options) {
     {body: JSON.stringify({source}, null, 2)}, {body: "diff --git a b\n" + source},
     {body: "Warning: truncated output\n" + source}
   ]) await skip(options);
+  const converted = source.replaceAll(" ", "~");
+  const mixed = await display({data: "standalone literal message\n" + converted});
+  assert.match(mixed.out, /^\[read ?1/);
+  assert.equal(mixed.api.recall(1), mixed.value);
+  assert.equal(typeof mixed.api.definition, "function");
+  for (const header of ["a message\n".repeat(9), "x ".repeat(257)+"\n", "ambiguous ~ here\n"])
+    await skip({data:header+converted});
   const warning = "Warning: truncated output (original token count: 9876)\nTotal output lines: 800\n\n";
   const clipped = await display({data: warning + source.replaceAll(" ", "~") + "\n…77 tokens truncated…"});
   assert.ok(clipped.out.includes(warning) && clipped.out.includes("…77 tokens truncated…"));

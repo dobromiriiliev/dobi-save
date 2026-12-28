@@ -403,11 +403,25 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const out = [], index = new Map();
     const wanted = reads && new Set(lines);
     const clips = reads && slices(lines);
+    // A common first row can fill all 40 slots ahead of a much longer
+    // match. Keep a separate bounded index of requested adjacent pairs.
+    const pairs = new Map();
+    if (reads) for (let i = 0; i+1 < lines.length; i++) {
+      if (protectedRow(lines[i]) || protectedRow(lines[i+1])) continue;
+      let next = pairs.get(lines[i]);
+      if (!next) pairs.set(lines[i], next = new Map());
+      if (!next.has(lines[i+1])) next.set(lines[i+1], []);
+    }
     function remember(id, rows, j, expanded, source = false) {
       const row = rows[j];
       clips?.save(id, row, j, expanded, source);
-      if ((wanted && !wanted.has(row)) || !row.trim() || protectedRow(row) || alias.test(row)) return;
+      if ((wanted && !wanted.has(row)) || protectedRow(row) || alias.test(row)) return;
       const found = index.get(row) || [];
+      if (reads && (!row.trim() || found.length >= 40)) {
+        const hits = pairs.get(row)?.get(rows[j+1]);
+        if (hits && hits.length < 16) hits.push({id, rows, j, expanded, source});
+      }
+      if (!row.trim()) return;
       if (found.length < 40) found.push({id, rows, j, expanded, source});
       index.set(row, found);
     }
@@ -441,7 +455,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
       let best = null;
       if (budget > 0) {
-        for (const {id, rows, j, expanded, source} of index.get(lines[i]) || []) {
+        const normal = index.get(lines[i]) || [];
+        const extra = pairs.get(lines[i])?.get(lines[i+1]);
+        for (const {id, rows, j, expanded, source} of extra?.length ? normal.concat(extra) : normal) {
           let n = 0, size = 0, literal = false;
           while (--budget > 0 && i+n < lines.length && lines[i+n] === rows[j+n]
                  && !protectedRow(lines[i+n]) && !alias.test(lines[i+n])) {
@@ -450,6 +466,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
             n++;
           }
           if (size < 12 || (best && n < best.n)) continue;
+          // Avoid swallowing a useful start on the following row when
+          // merely two blank/short rows match.
+          if (!lines[i].trim() && (n < 3 || size < 80)) continue;
           // For equal spans, prefer visible text to an original-only range.
           if (best && n === best.n && (source || !best.source)) continue;
           if (size < 160 && pieces(lines.slice(i, i+n).join("\n")) < 7) continue;
@@ -616,13 +635,44 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     return /%[A-P]/.test(raw) ? body : body.replace(/@([A-P])/g, "%$1");
   }
 
+  // Reuse definitions by exact value, even when the alias moved to
+  // another slot. Keep expanded definitions in the bounded canonical
+  // view. Never chain through a compact display or reuse across scopes.
+  const dictLink = /^\[d([1-9]\d*):([A-P])\]$/;
+  function entries(body) {
+    const lead = /^\[tuh:dict (\d+)\] /.exec(body || "");
+    if (!lead || +lead[1] > 16) return [];
+    return body.slice(lead[0].length).split("\n", +lead[1]).map((row, i) => {
+      const m = /^([@%&])([A-P])=(.+)\|$/.exec(row);
+      if (!m || m[2] !== alphabet[i] || dictLink.test(m[3])) throw Error("Invalid dictionary slot");
+      return m[3];
+    });
+  }
+  function linkDictionary(body, history, n) {
+    const rows = body.split("\n"), seen = new Map();
+    for (let j = history.length - 1; j >= Math.max(0, history.length - 96); j--) {
+      const r = history[j];
+      if (!r.body.startsWith("[tuh:dict ")) continue;
+      entries(r.body).forEach((v,i) => {
+        if (v.length >= 14 && !seen.has(v)) seen.set(v, "[d" + r.id + ":" + alphabet[i] + "]");
+      });
+    }
+    for (let i = 0; i < n; i++) {
+      const value = rows[i].slice(3,-1), ref = seen.get(value);
+      if (ref && ref.length + 5 < value.length && pieces(value) >= 8) {
+        rows[i] = rows[i].slice(0,3) + ref + "|";
+      }
+    }
+    return rows.join("\n");
+  }
+
   function format(command, result) {
     const raw = result.output;
     if (typeof command !== "string" || !command || result.exit_code !== 0 ||
         result.session_id != null || result.timed_out || result.interrupted ||
         command.includes("token-use-harness:raw") ||
         (command.match(/[\p{L}\p{N}_.+-]+/gu) || []).some(s => skips.has(s)) ||
-        raw.length < 200 || raw.length > 65536 || raw.includes(marker) || /^\[read ?\d+(?: dict ?\d+)?\]/.test(raw) || isCite.test(raw) ||
+        raw.length < 200 || raw.length > 65536 || /\[d[1-9]\d*:[A-P]\]/.test(raw) || raw.includes(marker) || /^\[read ?\d+(?: dict ?\d+)?\]/.test(raw) || isCite.test(raw) ||
         /\n(?:diff --git |@@ )/.test(raw)) return raw;
 
     // A clipped Code Mode display is already shorter than shell stdout.
@@ -700,7 +750,11 @@ function createDisplay({ load, store, text }, scope, options = {}) {
                        "[tuh:L$1 w$2 $3]") : view;
       const head = "[read" + space + id;
       const dict = view && /^\[tuh:dict (\d+)\] /.exec(view);
-      if (dict) return head + " dict" + space + dict[1] + "] " + shown.slice(dict[0].length);
+      if (dict) {
+        const body = shown.slice(dict[0].length);
+        return head + " dict" + space + dict[1] + "] " +
+          (options.style >= 11 ? linkDictionary(body, history, +dict[1]) : body);
+      }
       return head + "]\n" + (shown || raw);
     }
     return "[tuh:read " + id + "]\n" + (view || raw);
@@ -725,12 +779,33 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   }
   // For consumers that also understand v0.20 headers. Only pass a known
   // Dobi Save display here. This does not authenticate arbitrary text.
+  show.definition = (id, slot) => {
+    if (typeof slot !== "string" || !/^[A-P]$/.test(slot)) throw Error("Invalid dictionary slot");
+    const value = entries(find(id).view)[alphabet.indexOf(slot)];
+    if (value === undefined) throw Error("Missing definition");
+    return value;
+  };
   show.canonical = value => {
     if (typeof value !== "string") throw new TypeError("Expected display text");
     const expanded = value.replace(/^\[read( ?)([1-9]\d*)(?: dict\1([2-9]|1[0-6])\] |\]\n)/,
       (_, space, id, n) => "[tuh:read " + id + "]\n" + (n ? "[tuh:dict " + n + "] " : ""));
     if (expanded === value) return value;
-    return expanded.replace(/^\[tuh:L(\d+-\d+) w(\d+) (tab|space|:|-)\]$/gm,
+    let body = expanded;
+    const head = /^\[tuh:read (\d+)\]\n\[tuh:dict (\d+)\] /.exec(body);
+    if (head && /\[d[1-9]\d*:[A-P]\]/.test(body)) {
+      const rows = body.slice(head[0].length).split("\n");
+      const current = entries(find(+head[1]).view);
+      if (current.length !== +head[2]) throw Error("Dictionary changed");
+      for (let i = 0; i < current.length; i++) {
+        const ref = dictLink.exec(rows[i].slice(3,-1));
+        if (!ref) continue;
+        if (+ref[1] >= +head[1] || show.definition(+ref[1],ref[2]) !== current[i])
+          throw Error("Stale dictionary reference");
+        rows[i] = rows[i].slice(0,3) + current[i] + "|";
+      }
+      body = head[0] + rows.join("\n");
+    }
+    return body.replace(/^\[tuh:L(\d+-\d+) w(\d+) (tab|space|:|-)\]$/gm,
                             "[tuh:lines $1 width $2 $3]");
   };
   show.recall = id => find(id).raw;
