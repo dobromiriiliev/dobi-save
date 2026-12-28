@@ -11,10 +11,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.18.0 dobi-save install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.20.0 dobi-save install
 ```
 
-**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.18.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.18.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.20.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.20.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 dobi-save.pyz install --dry-run
@@ -38,9 +38,11 @@ python3 dobi-save.pyz status
 | Preview removal | `uninstall --dry-run` |
 | Remove one client | `uninstall codex` or `uninstall claude` |
 | Remove the optional desktop override and login item | `desktop uninstall` |
-| Remove both hook installations | `uninstall` |
+| Remove both Bash hook installations | `uninstall` |
 
 ## Optional Ollama setup
+
+With v0.20.0, use [automatic prompt lookups](local.md#automatic-prompt-lookups) to select lines from a named file or the working directory’s `README.md` for specific setup questions before the assistant answers. The command `ollama auto-remove both` removes this feature separately. Shell hook removal leaves it enabled.
 
 The ordinary hook installer never starts a model. To configure single-file selection alongside it, [install Ollama](https://ollama.com/download) and choose one locally available tag. Replace the example tag if needed.
 

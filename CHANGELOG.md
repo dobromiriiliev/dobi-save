@@ -1,5 +1,18 @@
 # Release history
 
+## [0.20.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.20.0)
+
+- Expand [automatic lookups](docs/local.md#automatic-prompt-lookups) in Codex and Claude Code to accept more filename positions, punctuation, source languages and documentation. A narrow set of project setup questions can read the current directory’s `README.md` without a filename. Review the changed prompt hook before enabling it.
+- Exclude ambiguous code lines from both local ranking and chat excerpts. Preserve leading diagnostics and consider the continuation of a definition within the source budget.
+- Compare mixed [slice and phrase references](docs/display.md#local-phrase-definitions) in the Codex Code Mode display helper. Keep original tool output available to JavaScript.
+- [Replay 1,666 commands](docs/benchmark.md) with 16.69% fewer displayed tokens against the estimated baseline. The 1,068-token gain over v0.19.0 came entirely from Code Mode.
+
+### Included from the v0.19.0 preview
+
+- Add [automatic file questions](docs/local.md#automatic-prompt-lookups) for Codex and Claude Code. An optional user prompt hook uses local Ollama to rank original source lines for a focused question about one project file.
+- Preview and configure one or both clients with `ollama auto`. Check the installation with `ollama auto-status`, pause via `DOBI_SAVE_AUTO=0` and remove with `ollama auto-remove`.
+- Keep Bash filters and Code Mode behavior unchanged. Update the helper instructions to avoid a second lookup when automatic evidence is sufficient.
+
 ## [0.18.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.18.0)
 
 - Share [phrase definitions](docs/display.md#local-phrase-definitions) across one compact header, include leading whitespace and score repeated code and long identifiers. Expand up to sixteen aliases while retaining earlier display histories.

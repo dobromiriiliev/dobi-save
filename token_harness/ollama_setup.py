@@ -17,6 +17,8 @@ AUTO = ("granite3.3:8b", "qwen4:latest", local.DEFAULT_MODEL)
 def add_commands(commands):
     parser = commands.add_parser("ollama", help="configure optional local file lookups")
     group = parser.add_subparsers(dest="operation", required=True)
+    from . import auto_setup
+    auto_setup.add_commands(group)
     for name in ("setup", "status", "remove"):
         cmd = group.add_parser(name)
         cmd.add_argument("target", choices=(*CLIENTS, "both"), nargs="?", default="both")
@@ -35,7 +37,8 @@ def block(script, tag):
     if any(any(ord(c) < 32 or c == "`" for c in part) for part in parts):
         raise ValueError("Unsupported character in client or interpreter path")
     command = shlex.join(parts)
-    text = ("For one focused question about a large non-sensitive source file or plain log, "
+    text = ("If a Dobi Save automatic lookup already answers the question, use that evidence directly. "
+            "Otherwise, for one focused question about a large non-sensitive source file or plain log, "
             f"run `{command} 'FILE' -q 'QUESTION'` once. Use existing search for exact matches "
             "and directories. Skip secrets, transcripts, edits and full reviews. Never re-filter excerpts.")
     return START + b"\n" + text.encode() + b"\n" + END
@@ -111,10 +114,10 @@ def plan(client, args):
     return [c for c in changes if c.before != c.after], (tag,) if tag else AUTO
 
 
-def verify(tags):
+def verify(tags, *, binary=None):
     # Check local metadata only. Never pass a file, ask a question or pull a model.
     try:
-        with local.server(11434, True) as port:
+        with local.server(11434, True, binary=binary) as port:
             for tag in sorted(tags):
                 try:
                     local.local_info(port, tag)

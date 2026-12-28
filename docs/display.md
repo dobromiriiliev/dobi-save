@@ -116,6 +116,8 @@ A gap, inconsistent padding, a delimiter change or a protected diagnostic ends a
 
 ## Local phrase definitions
 
+In v0.20.0 the display helper compares whole rows, matching slices of earlier rows and a mix of both. Keeping only the strongest slice references can leave repeated text on other rows available for a shorter phrase dictionary. The helper estimates the cost of each display, including its definitions. Actual tokenizer counts can go up on individual results. This only changes displayed text. JavaScript still receives the original tool result, and `recall` can retrieve the original read.
+
 After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal %A = packages/core/src/worker/]` defines `%A` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. Only `+r` citations can use earlier aliased rows. The helper always skips the definitions themselves. It leaves common diagnostic rows, references and truncation markers alone.
 
 In v0.18.0 a display with two to sixteen definitions shares one header. For example,

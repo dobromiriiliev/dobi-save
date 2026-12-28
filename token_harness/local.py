@@ -54,7 +54,7 @@ def request(port, path, data=None, timeout=60):
 
 
 @contextmanager
-def server(port, start, *, context=None):
+def server(port, start, *, context=None, binary=None):
     if not start:
         yield port
         return
@@ -69,7 +69,7 @@ def server(port, start, *, context=None):
     executable = "ollama"
     if sys.platform == "darwin" and Path("/opt/homebrew/bin/ollama").is_file():
         executable = "/opt/homebrew/bin/ollama"
-    proc = subprocess.Popen([executable, "serve"], env=env, stdin=subprocess.DEVNULL,
+    proc = subprocess.Popen([binary or executable, "serve"], env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
@@ -157,7 +157,8 @@ def terms(text):
             if word not in ignore}
 
 
-def select(text, query, limit, keep, rank, *, label="", restricted_fallback=False):
+def select(text, query, limit, keep, rank, *, label="", restricted_fallback=False,
+           omit=frozenset(), source=False):
     """Only original text can reach stdout. Count all annotations in the budget."""
     if (not text or len(text.encode()) > MAX_INPUT or
             re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text) or "\r" in text.replace("\r\n", "")):
@@ -171,13 +172,20 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
     rows = text.splitlines(keepends=True)
     if len(rows) > 8192:
         raise ValueError("narrow the input to 8,192 lines")
-    must = {i for i, row in enumerate(rows) if ALERT.search(row)}
+    # A throw statement is code, not evidence that the failure occurred.
+    # Pin leading diagnostics for automatic source questions. Logs and
+    # explicit lookups keep the broader anywhere-in-line policy.
+    def alert(row):
+        if source:
+            return ALERT.match(row.lstrip(" \t[("))
+        return ALERT.search(row)
+    must = {i for i, row in enumerate(rows) if i not in omit and alert(row)}
     for term in keep:
-        found = {i for i, row in enumerate(rows) if term in row}
+        found = {i for i, row in enumerate(rows) if i not in omit and term in row}
         if not found:
             raise ValueError("a required phrase was missing or crossed a line")
         must.update(found)
-    if len(text.encode()) <= limit:
+    if not omit and len(text.encode()) <= limit:
         return text
 
     def render(indices):
@@ -204,7 +212,7 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
     exact = [re.compile(r"(?<!\w)" + re.escape(s) + r"(?!\w)") for s in symbols]
     chunks = []
     for start in range(0, len(rows), 6):
-        body = "".join(rows[start:start + 6])
+        body = "".join(row for i, row in enumerate(rows[start:start + 6], start) if i not in omit)
         hits = words & terms(body)
         names = sum(bool(pattern.search(body)) for pattern in exact)
         score = names * (1 + len(words)) + len(hits)
@@ -235,10 +243,13 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
             raise
         label = " via text match, Ollama blocked"
         picks = []
-    for first in dict.fromkeys(anchors + picks):
+    # Keep the continuation when a code definition crosses a window
+    # boundary. Prioritize the model's top result over extra context.
+    nearby = [anchors[0] + 6] if source and anchors and anchors[0] + 6 in blocks else []
+    for first in dict.fromkeys(anchors + picks[:1] + nearby + picks[1:]):
         if type(first) is not int or first not in blocks:
             raise ValueError("invalid source block")
-        candidate = selected.union(range(first - 1, min(first + 5, len(rows))))
+        candidate = selected.union(i for i in range(first - 1, min(first + 5, len(rows))) if i not in omit)
         if len(render(candidate).encode()) <= limit:
             selected, matched = candidate, True
     if not matched:

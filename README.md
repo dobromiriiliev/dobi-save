@@ -2,7 +2,7 @@
 
 **Give Codex and Claude Code shorter tool results.** Dobi Save collapses repeated logs, points back to unchanged lines in the same session and keeps new errors visible. With Ollama, you can also select relevant lines from a large file or run a whole CLI session on a local model.
 
-[Download v0.18.0](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.18.0/dobi-save.pyz) · [Install](#install) · [Set up Ollama](#set-up-ollama) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[Download v0.20.0](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.20.0/dobi-save.pyz) · [Install](#install) · [Set up Ollama](#set-up-ollama) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 | What you want | What to use | Requirements |
 | --- | --- | --- |
@@ -11,13 +11,13 @@
 | Selected source lines for a specific question | [Ollama lookups](#set-up-ollama) | One local model, or three for automatic routing |
 | A local model for the entire session | [Local chat](#run-a-local-chat) | Codex CLI or Claude Code and a tool-capable local model |
 
-The hooks use the Python standard library. They run without a model, account or API key of their own. Ollama is optional and runs separately from the hooks.
+The Bash filters use the Python standard library and run without a model, account or API key. The optional prompt hook uses a local Ollama model to select evidence before the assistant answers.
 
 [![The synthetic retry log shrinks from 5,184 to 92 bytes while keeping the final error.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.18.0/dobi-save.pyz) and open a terminal in its folder. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate. Check the file against [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.18.0/SHA256SUMS) before running it.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.20.0/dobi-save.pyz) and open a terminal in its folder. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate. Check the file against [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.20.0/SHA256SUMS) before running it.
 
 ### Both clients
 
@@ -53,16 +53,37 @@ Start a new session and verify the Bash `PostToolUse` entry in [`/hooks`](https:
 With [uv](https://docs.astral.sh/uv/) and Git, install the CLI from the release tag. This gives you a persistent `dobi-save` command.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.18.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.20.0
 dobi-save install both
 dobi-save status both
 ```
 
-From a source checkout use `python3 -m token_harness` in place of `python3 dobi-save.pyz`. The same install commands update existing profiles and preserve exclusions. The previous `token-use-harness` name still works. The Python hooks are unchanged from v0.17.0. Refresh the [Code Mode adapter](#codex-code-mode) separately to get the new display compression. Keep your Python interpreter available.
+From a source checkout use `python3 -m token_harness` in place of `python3 dobi-save.pyz`. The same install commands update existing profiles and preserve exclusions. The previous `token-use-harness` name still works. The Bash hooks are unchanged from v0.17.0. If you enabled automatic file questions, rerun [`ollama auto`](#automatic-file-questions-in-v0200) with your preferred model settings and review the updated command. Refresh the [Code Mode adapter](#codex-code-mode) separately to get the new display compression. Keep your Python interpreter available.
 
 Already have a context tool? Use `install both --hooks-only --skip-command log-slicer`, replacing the example executable name with your own. Repeat `--skip-command` for other tools. For a literal read, append `# token-use-harness:raw` to the original shell command. [Installation, activation and removal](docs/install.md)
 
 ## Set up Ollama
+
+### Automatic file questions in v0.20.0
+
+On macOS or Linux, [install Ollama](https://ollama.com/download) and download the [v0.20.0 app](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.20.0/dobi-save.pyz). Run these commands in the download folder. If `ollama list` already shows a suitable local model, skip the pull and substitute its tag. The prompt hook is optional and works independently of the Bash filters.
+
+```sh
+ollama pull granite3.3:8b
+python3 dobi-save.pyz ollama auto both --model granite3.3:8b --dry-run
+python3 dobi-save.pyz ollama auto both --model granite3.3:8b
+python3 dobi-save.pyz ollama auto-status both
+```
+
+Review the new `UserPromptSubmit` command in each client. In Codex use `/hooks` to trust the command after inspection. Start fresh sessions. With an ordinary project log larger than 4 KiB, try **What is the retry destination for the heliotrope job in dispatch.log?** No special command is needed in the chat. Omit `--model` if you have all [three local models](#automatic-model-selection).
+
+You can also ask **In dispatch.log, what is the retry destination for the heliotrope job?** or **How do I install this project?** The second form checks only `README.md` in the working directory. If the file is missing, too small or unsuitable, your normal workflow continues.
+
+**Privacy** — Enabling this hook allows it to read an eligible named file or the working directory’s `README.md` for a setup question before the client asks for permission to use a file tool. Selection runs locally. Your usual chat provider receives the selected lines. Sensitive-data checks can miss secrets. Enable this only in profiles where those reads are acceptable.
+
+Use `DOBI_SAVE_AUTO=0` in the client's environment to pause automatic lookups or run `python3 dobi-save.pyz ollama auto-remove both` to remove them. The ordinary Bash filters and optional manual helper are independent. [Read the limits and review the hook](docs/local.md#automatic-prompt-lookups).
+
+### Instruction-based lookups
 
 **Start with one model.** [Install Ollama](https://ollama.com/download), start the app or run `ollama serve` in another terminal if needed, and choose a model that fits your machine. The following example uses [Granite 3.3 8B](https://ollama.com/library/granite3.3:8b). If you already have a suitable local model, use its tag from `ollama list` and skip the download.
 
@@ -86,14 +107,15 @@ python3 dobi-save.pyz local src/worker.py --auto --model granite3.3:8b \
 
 ### Automatic model selection
 
-For machines with more memory and disk space, install all three tags and run setup without `--model`. The helper uses one model per lookup.
+To choose a local model by question type, install all three tags and enable automatic lookup without `--model`. Each eligible question uses one model. For the separate instruction-based helper, use `ollama setup both` instead.
 
 ```sh
 ollama pull granite3.3:8b
 ollama pull qwen4:latest
 ollama pull deepseek-r1:8b
-python3 dobi-save.pyz ollama setup both
-python3 dobi-save.pyz ollama status both
+python3 dobi-save.pyz ollama auto both --dry-run
+python3 dobi-save.pyz ollama auto both
+python3 dobi-save.pyz ollama auto-status both
 ```
 
 | First matching request | Selected tag |
@@ -102,7 +124,7 @@ python3 dobi-save.pyz ollama status both
 | A source question using how, why, compare, trace, interaction, workflow or lifecycle | [Qwen 4](https://ollama.com/library/qwen4) |
 | Other focused source questions | [Granite 3.3 8B](https://ollama.com/library/granite3.3:8b) |
 
-The model ranks a bounded list of source blocks. Dobi Save validates the IDs and prints original lines, common diagnostics and explicit gaps. The default output limit is 4,096 UTF-8 bytes. Small files pass through without model inference. A restricted shell may return a labeled text match if it denies local server startup. Use exact searches for identifiers, and read the original for edits, audits and complete reviews. Avoid sensitive files. A hosted assistant can see the selected lines.
+For manual lookups, the model ranks a bounded list of source blocks. Dobi Save validates the IDs and prints original lines, common diagnostics and explicit gaps. The default output limit is 4,096 UTF-8 bytes. Small files pass through without model inference. A restricted shell may return a labeled text match if it denies local server startup. Use exact searches for identifiers, and read the original for edits, audits and complete reviews. Avoid sensitive files. A hosted assistant can see the selected lines.
 
 [Lookup options, privacy and troubleshooting](docs/local.md) · [Review the installer](token_harness/ollama_setup.py) · [Review the selector](token_harness/local.py)
 
@@ -120,33 +142,29 @@ Choose one command. Omit `-q` to open the interactive client. The temporary serv
 
 ## Benchmarks
 
-### Replay of 166 commands
+### Replay of 1,666 recorded commands
 
-**54,739 fewer displayed tokens (18.07%)** against an estimated baseline with neither Dobi Save nor Dobi Token Lens. Of that saving, **3,806 tokens** came from upgrading v0.17.0 to v0.18.0 with Lens held constant. This replay covers 214 tool results across six Codex sessions and one Claude Code session. No Ollama savings are counted here.
+**426,753 fewer displayed tokens (16.69%)** compared with an estimated baseline without Dobi Save or Dobi Token Lens. Keeping Lens in place, v0.20.0 saved **1,068 more tokens (0.050%)** than v0.19.0. The improvement came from the Codex Code Mode display helper.
 
-| Client | Commands | Neither tool, estimated | v0.17.0 + Lens, recorded | v0.18.0 + Lens, replay | Reduction vs neither | Reduction vs v0.17.0 |
+| Client | Commands | Neither tool, estimated | v0.19.0 + Lens | v0.20.0 + Lens | Saved vs neither | Extra vs v0.19.0 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Codex | 163 | 300,056 | 249,231 | 245,425 | 18.21% | 1.53% |
-| Claude Code | 3 | 2,825 | 2,717 | 2,717 | 3.82% | 0% |
-| **Total** | **166** | **302,881** | **251,948** | **248,142** | **18.07%** | **1.51%** |
+| Codex | 1,663 | 2,553,595 | 2,128,018 | 2,126,950 | 426,645 (16.71%) | 1,068 |
+| Claude Code | 3 | 2,825 | 2,717 | 2,717 | 108 (3.82%) | 0 |
+| **Combined** | **1,666** | **2,556,420** | **2,130,735** | **2,129,667** | **426,753 (16.69%)** | **1,068** |
 
-The biggest single result fell from 3,278 tokens to 768, a **76.57% reduction**. v0.17.0 had already reduced it to 771. Across all results, 94 improved over v0.17.0, 108 tied and 12 grew. Three Claude Code commands are too few to generalize.
+The replay covered 2,042 text results in 12 sessions. The largest percentage reduction on one complete result was **96.33%**, from 1,388 tokens to 51, in both versions. Only three Claude Code shell commands were available. The new display strategy was tuned on this sample. Counts use `o200k_base` and exclude responses, caching and provider pricing.
 
-### Four focused source questions
+### Automatic Ollama lookup tests
 
-| Input shown to the assistant | Displayed tokens | Required lines found |
-| --- | ---: | ---: |
-| Complete source files | 10,599 | 4/4 |
-| Existing Token Lens lookup | 3,378 | 4/4 |
-| Dobi Save with local Ollama selection | **1,364** | **4/4** |
+None of the 19 user prompts in the recorded window qualified for automatic lookup. **Ollama contributed zero additional tokens saved in the replay.** The prompt hook runs before the assistant chooses commands, so filenames introduced in those commands arrive too late.
 
-The selected excerpts used **59.62% fewer tokens than Token Lens** and **87.13% fewer than full reads**. The four lookups took 9.37 seconds together on the test machine. Model selection was tuned on this small development sample. Retaining a line does not guarantee a correct answer. These figures exclude instruction text, invocation overhead and local computation.
+In separate tests on both clients, v0.20.0 returned the required source line for **5 of 5 questions**, up from 1 of 5. The five excerpts used **2,278 tokens versus 32,949** for five full reads (93.09% less). Asking the same questions with the filename first went from 0 of 5 to 5 of 5. The largest single reduction was 98.43%, from 10,053 tokens to 158. These tests measure evidence returned. A focused search may already be cheaper, and a client can still request more context.
 
-Both tests measure displayed text. They have different denominators and cannot be added. Neither establishes bill savings. [Method, per-file results and limitations](docs/benchmark.md) · [Previous 2,764-command replay](docs/benchmark-v0.17.0.md) · [Run your own comparison](#measure-token-use-offline)
+[Method and limitations](docs/benchmark.md) · [Previous 166-command replay](docs/benchmark-v0.18.0.md) · [Run your own comparison](#measure-token-use-offline)
 
 ## Codex Code Mode
 
-v0.18.0 shares a [dictionary header](docs/display.md#local-phrase-definitions) across repeated phrases and compresses common indentation. On supported builds the adapter reduces displayed results while JavaScript retains the original output. Use `tuh.recall(2)` to recover a complete earlier read.
+v0.20.0 compares whole rows, references to earlier text and a combination of references and [local phrase definitions](docs/display.md#local-phrase-definitions). It chooses the display with the lowest estimated cost. On supported builds the adapter reduces displayed results while JavaScript retains the original output. Use `tuh.recall(2)` to recover a complete earlier read.
 
 For a single CLI session on macOS or Linux, run `python3 dobi-save.pyz codex`. For a compatible macOS desktop installation, preview the change before enabling it.
 
@@ -229,14 +247,15 @@ Each worker handles one complete file. That keeps a repeated block together even
 | Test installed filters with synthetic data | `python3 dobi-save.pyz status` |
 | Add guidance to an existing hooks-only profile | `python3 dobi-save.pyz install --with-guidance` |
 | Clear exclusions | `python3 dobi-save.pyz install --clear-skips` |
+| Remove automatic prompt lookups (v0.20.0) | `python3 dobi-save.pyz ollama auto-remove both` |
 | Remove the separate Ollama lookup helpers and instructions | `python3 dobi-save.pyz ollama remove both` |
-| Remove only Claude Code hooks and their standard guidance | `python3 dobi-save.pyz uninstall claude` |
+| Remove only Claude Code Bash hooks and their standard guidance | `python3 dobi-save.pyz uninstall claude` |
 | Remove the desktop adapter and login item | `python3 dobi-save.pyz desktop uninstall` |
-| Remove both hook installations and their standard guidance | `python3 dobi-save.pyz uninstall` |
+| Remove both Bash hook installations and their standard guidance | `python3 dobi-save.pyz uninstall` |
 
 ### Privacy and troubleshooting
 
-For eligible output, the hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The hooks write no separate history and make no network requests. The optional [Code Mode bridge](docs/automatic.md#local-transport) uses an unauthenticated loopback port on this computer. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets.
+For eligible output, the Bash hooks read a bounded portion of the current client's local session transcript. They use earlier tool results as references. The Bash hooks write no separate history and make no network requests. The optional [Code Mode bridge](docs/automatic.md#local-transport) uses an unauthenticated loopback port on this computer. To keep all results self-contained and prevent transcript reads, install with `--no-session-reuse`. Your client controls its own retention and processing. The harness cannot redact secrets. The optional [Ollama prompt hook](docs/local.md#automatic-prompt-lookups) can read a file before interactive tool approval and include excerpts in the chat.
 
 - **No visible change?** Run `status`, verify the hook in a new session and try [the synthetic log](docs/install.md#see-it-work-in-a-session). The terminal panel may display the full log while the model gets the short version.
 - **Using another Bash hook?** Check its behavior before combining result replacements. Exclude commands it already handles. Per-project or managed policies can also affect activation.

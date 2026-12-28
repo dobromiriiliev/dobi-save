@@ -1,67 +1,53 @@
-# Dobi Save v0.18.0 benchmarks
+# Dobi Save v0.20.0 benchmarks
 
-[Home](../README.md) · [Previous replay](benchmark-v0.17.0.md) · [Ollama guide](local.md) · [How to compare runs](format.md)
+[Home](../README.md) · [Previous release](benchmark-v0.18.0.md) · [Ollama guide](local.md) · [Compare your own runs](format.md)
 
-Two experiments measure different stages of the workflow. The first replays displayed results from real sessions. The second asks local models to select source lines for four specific questions. Both count displayed text with `o200k_base`. Neither measures provider billing, cache effects or total inference. Their percentages cannot be combined.
+## Recorded commands
 
-## Replay of 166 commands
+Across 1,666 recorded commands, v0.20.0 with Dobi Token Lens used **426,753 fewer displayed tokens (16.69%)** than the estimated baseline with both tools removed. Upgrading from v0.19.0 saved **1,068 tokens (0.050%)** with Lens held constant. All of that improvement came from Code Mode.
 
-The fixed ten-minute sample after a client restart covers six Codex sessions and one Claude Code session. It contains 214 results. A tool result can contain several commands or none. Unchanged outputs, failures, status text, display markers and non-shell tools stay in the denominator. The existing excerpt tool was Dobi Token Lens. No Ollama calls contributed to this comparison.
+| Client | Commands | Text results | Neither tool, estimated | v0.19.0 + Lens | v0.20.0 + Lens | Saved vs neither | Extra vs v0.19.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex | 1,663 | 2,027 | 2,553,595 | 2,128,018 | 2,126,950 | 426,645 (16.71%) | 1,068 |
+| Claude Code | 3 | 15 | 2,825 | 2,717 | 2,717 | 108 (3.82%) | 0 |
+| **Combined** | **1,666** | **2,042** | **2,556,420** | **2,130,735** | **2,129,667** | **426,753 (16.69%)** | **1,068** |
 
-| Client | Commands | Results | Neither tool, estimated | Lens only, estimated | v0.17.0 + Lens, recorded | v0.18.0 + Lens, replay |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Codex | 163 | 199 | 300,056 | 298,730 | 249,231 | 245,425 |
-| Claude Code | 3 | 15 | 2,825 | 2,825 | 2,717 | 2,717 |
-| **Total** | **166** | **214** | **302,881** | **301,555** | **251,948** | **248,142** |
+The v0.19.0 preview saved 425,685 tokens (16.65%) against the same baseline. Excluding harness development leaves 1,379 commands with 402,779 tokens saved (17.74%) in v0.20.0, including 1,012 extra over v0.19.0. This subset is already in the combined row.
 
-- Against neither tool, the combination saved **54,739 displayed tokens (18.07%)**. Codex saved 54,631 (18.21%) and Claude Code saved 108 (3.82%).
-- Against Lens alone, v0.18.0 saved **53,413 tokens (17.71%)**. Four verified Lens adjustments accounted for 1,326 tokens. Ten other Lens invocations got no extra credit.
-- Against recorded v0.17.0, the upgrade saved **3,806 tokens (1.51%)**. All of that gain came from Codex. Five Codex sessions improved and one tied. The Claude Code hook was unchanged. Three Bash calls are too few to characterize a typical Claude Code session.
+### What changed
 
-### Where the change helped
+The [Code Mode display helper](display.md#local-phrase-definitions) compares complete rows, references to slices of earlier rows and a mix that leaves shorter repeats available to a local dictionary. It estimates the size of the displayed text, including its definitions. JavaScript keeps the original result.
 
-The [display adapter](display.md#local-phrase-definitions) now shares a short header across repeated phrases, preserves common indentation and can define up to sixteen aliases. Across all results, 94 improved by a combined 3,956 tokens, 108 tied and 12 grew by a combined 150 tokens. The largest regression was 58 tokens.
+- Of 950 marked reads, 50 shrank by a combined 1,194 tokens, 16 grew by 126 tokens and 884 stayed the same. The worst increase was 46 tokens.
+- The best individual improvement over v0.19.0 was 1,809 to 1,633 tokens (9.73%). The baseline for this result was 3,981.
+- The largest percentage reduction against baseline was 1,388 to 51 tokens (96.33%) through session reuse. The largest absolute reduction was 8,660 to 1,303 tokens. Both versions achieved these results.
 
-| Highlight | Before | After | Reduction |
-| --- | ---: | ---: | ---: |
-| Largest relative improvement for one result vs neither tool | 3,278 | 768 | 76.57% |
-| Largest relative improvement for one result vs v0.17.0 | 860 | 643 | 25.23% |
-| Best complete session vs neither tool | 83,404 | 60,144 | 27.89% |
+### How the replay works
 
-The first row already used 771 tokens on v0.17.0. Only three additional tokens came from the upgrade.
+1. Hold the same 11 Codex sessions and one Claude Code session fixed. Count displayed tool text and metadata with `o200k_base`. A result may contain multiple commands or none. Keep unchanged results and non-shell tools in the total.
+2. Reconstruct the baseline from available original outputs. Expand 41 matched Lens lookups in 40 displays, adding 45,041 tokens while respecting the original output limits. Hold unrecoverable results equal. The commands were never executed again.
+3. Replay both displays in order through the native Codex host. Shared histories required 1,922 restoration checks per version for the 950 marked reads. All restored exactly. Count each recorded result once. Check six web results, one numbered output and three Claude Code shell responses separately.
+4. Check ordinary user prompts for eligibility without submitting transcripts to a model. None of the 19 prompts named a supported file or matched a project setup question. Some commands belonged to work that started before the sample. A filename in a later shell command cannot trigger an earlier prompt lookup.
 
-### Method and limitations
+The baseline is an estimate of the same work. Removing both tools could change the commands an assistant chooses. The display strategy was tuned on this sample, and three Claude Code commands are too few to generalize. This experiment excludes model responses, global instructions, caching, local compute and billing. Only aggregate results are published.
 
-The native Code Mode host replayed inert result strings without reissuing historical commands or web requests. The v0.17.0 package reproduced all 131 marked displays. One shared setup read, excluded from totals, allowed two overlapping histories to be tested independently. Both versions passed original-text recall and independent decoding for all 132 replay inputs. The host resolved 820 earlier-read citations for v0.17.0 and 817 for v0.18.0. All three Claude Code Bash calls were rechecked.
+## Controlled Ollama lookups
 
-The baseline preserves native clipping in 26 marked displays. It assumes the same agent decisions, output limits and sequence of tools. The sample guided tuning. Only aggregate results are public because the original sessions contain private material. For an independent comparison, run [paired trials](../README.md#measure-token-use-offline) with your own tasks and success checks.
+The installed v0.19.0 and isolated v0.20.0 prompt hooks received identical questions about public release source files and synthetic fixtures. Each client produced the counts below. A hit means the returned excerpt included the predetermined line. Each context count includes the header, warning, quoting and omission markers.
 
-## Four focused source questions
+| Questions per client | v0.19.0 hits | v0.20.0 hits | Full reads | v0.20.0 context | Reduction vs full reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Five source questions, filename last | 1/5 | 5/5 | 32,949 | 2,278 | 93.09% |
+| Same questions, filename first | 0/5 | 5/5 | 32,949 | 1,778 | 94.60% |
+| Installation question without a filename | 0/1 | 1/1 | 829 | 122 | 85.28% |
+| Three randomized answers in a log, TypeScript and README | 0/3 | 3/3 | 9,245 | 1,007 | 89.11% |
 
-The selector read one original source file per question. Both existing Lens entry points were evaluated separately on the same files. They gave equal token counts. The automatic selector used a 4,096-byte output budget, including markers. Each method retained the required source line in all four cases.
+The largest controlled reduction was **98.43%**, from 10,053 tokens to 158 for a question about collision handling in `display.js`. On the one original question handled by both versions, context fell from 700 tokens to 589. A skipped lookup earns no savings credit.
 
-| File | Model | Full file | Token Lens | Local excerpt | Elapsed |
-| --- | --- | ---: | ---: | ---: | ---: |
-| `budget.py` | Granite 3.3 8B | 2,329 | 948 | 192 | 2.53 s |
-| `code_mode.py` | Granite 3.3 8B | 3,674 | 354 | 266 | 2.42 s |
-| `local.py` | Qwen 4 | 2,843 | 1,096 | 391 | 2.21 s |
-| `retrieve.py` | Qwen 4 | 1,753 | 980 | 515 | 2.21 s |
-| **Total** | | **10,599** | **3,378** | **1,364** | **9.37 s** |
+The selector used one local model per question, chosen from Granite 3.3 8B, Qwen 4 and DeepSeek R1 8B. Median hook time was 2.27 seconds over 28 successful v0.20.0 invocations across the two clients. The range was 1.91 to 3.33 seconds on the test machine. Setting `DOBI_SAVE_AUTO=0` suppressed output in every control.
 
-The excerpt saved **2,014 tokens (59.62%)** against Token Lens and **9,235 (87.13%)** against full reads. This development sample was used for model selection. It tests retrieval of known lines, not correctness of a complete answer. The time includes temporary server startup and shutdown on one Apple silicon machine with 128 GiB of memory. Times and selections vary with model revision, hardware and cache state.
+These tests measure the presence of relevant evidence compared with full file reads. A targeted search may already cost less. The assistant might still request more context, so a useful excerpt does not establish a reduction in end-to-end usage. None of these controlled reductions are included in the recorded replay.
 
-The original instruction block added 83 tokens when loaded. Counting that block once for each of four separate sessions plus representative command strings reduced the estimated advantage over Lens to 47.61% for Codex and 47.73% for Claude Code. The public installer writes machine-specific paths, so instruction cost varies. Sessions without relevant lookups can still pay that cost.
+## Check on your machine
 
-### Reproduce the lookup test
-
-The [four questions, targets and original measurements](benchmarks/v0.18.0-lookups.csv) refer to files at [revision 1f1dd8f](https://github.com/dobromiriiliev/dobi-save/tree/1f1dd8f/token_harness). Use a full Git clone with that revision available. Install the [automatic lookup models](../README.md#automatic-model-selection). The script does not require hooks, user guidance, Token Lens or private session data.
-
-```sh
-python3 scripts/check_lookups.py
-```
-
-This prints byte counts and checks the selected model and required line. To count tokens, install the optional `tiktoken` package in a separate environment and run `python3 scripts/check_lookups.py --tokens`. Add `--app /path/to/dobi-save.pyz` to test a downloaded build. The script reads the fixed source revision with Git, counts a full read for a miss and exits nonzero if a target fails. The Lens column is a recorded control.
-
-### Additional checks
-
-In a separate synthetic log test DeepSeek R1 8B selected 810 of 3,438 displayed tokens and preserved the retry destination. As a primary Codex agent, that model gave an incorrect destination. Qwen 4 answered correctly and is the default chat model. In a restricted Codex shell the lookup used the labeled text fallback. Claude Code ran a Qwen chat and a DeepSeek lookup with an explicitly permitted command. The two post-hooks and five native Code Mode host sessions left the five marked excerpts untouched.
+Use a disposable project with a non-sensitive file larger than 4 KiB and no larger than 256 KiB. Put a unique value in a line such as “The heliotrope job retry destination is wharf-72”. After [enabling the hook](local.md#automatic-prompt-lookups), open a fresh session and ask “In dispatch.log, what is the retry destination for the heliotrope job?” Check the answer and the client's tool activity. Repeat in a new session with a different value and `DOBI_SAVE_AUTO=0`. For a task-level comparison count all follow-up reads and check answer quality in both runs.

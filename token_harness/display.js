@@ -663,8 +663,23 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const packed = packNumbers(lines);
       function best(rows) {
         const [whole, sliced] = abbreviate(rows, history);
-        const a = layout(sliced, raw);
-        return whole === sliced ? a : prefer(a, layout(whole, raw));
+        const slicedView = layout(sliced, raw);
+        if (whole === sliced) return slicedView;
+        const winner = prefer(slicedView, layout(whole, raw));
+        // A marginal slice can keep the rest of its row out of a local
+        // dictionary. Try one hybrid using the strongest slices only.
+        // Both candidates have identical row counts until layout runs.
+        const edits = sliced.split("\n"), original = whole.split("\n");
+        let retained = false, reverted = false;
+        for (let i = 0; i < edits.length; ++i) {
+          if (edits[i] === original[i]) continue;
+          if (pieces(edits[i]) + 9 < pieces(original[i])) retained = true;
+          else {
+            reverted = true;
+            edits[i] = original[i];
+          }
+        }
+        return retained && reverted ? prefer(winner, layout(edits.join("\n"), raw)) : winner;
       }
       shorter = best(packed);
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));

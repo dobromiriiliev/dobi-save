@@ -82,5 +82,28 @@ const dense = run();
 dense("before/" + "-+".repeat(30000) + "/old");
 assert(dense("after+" + "-+".repeat(30000) + "=new").length < 100);
 
+// Keep one high-value slice while leaving shorter shared substrings
+// available to a dictionary. Resolve only what the display actually cited.
+{
+  let state, shown;
+  const show = createDisplay({
+    load: () => state, store: (_, next) => { state = next; }, text: x => { shown = x; }
+  }, "hybrid");
+  const rows = Array.from({length: 5}, (_, i) =>
+    "topic-" + i + "." + ("section/path-" + i + "/").repeat(2) + "event" + String.fromCharCode(65+i));
+  const big = Array.from({length:48}, (_, i) => i*33 + ":" + (i+101) + ";").join("");
+  const first = ["first " + big + " ok", ...rows.map(row => "old " + row), "a".repeat(515)].join("\n");
+  const last = ["other " + big + " ? ", ...rows.map((row,i) => String.fromCharCode(65+i) +
+    " output/project/2026/logs/queue/start/capture/alpha/" + row + " (extra)"), "WARNING failed job 47"].join("\n");
+  for (const output of [first, last]) show("cat sample", {output, exit_code:0});
+  assert.match(shown, /\[tuh:dict 2\]/);
+  assert.match(shown, /\[r1:1@/);
+  assert(shown.endsWith("WARNING failed job 47"));
+  assert.equal(show.recall(2), last);
+  const head = shown.split("\n")[3].replace(/\[r1:1@(\d+)-(\d+)\]/, (_, a, b) =>
+    show.slice(1, 1, Number(a), Number(b)));
+  assert.equal(head + "\n" + show.rows(2, 4, 9), last);
+}
+
 console.log("Shifted slice checks passed. Synthetic body UTF-16 units:",
   revised.length + newest.length, "->", compact.length + rawSlice.length);
