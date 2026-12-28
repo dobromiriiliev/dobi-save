@@ -1,5 +1,11 @@
 # Release history
 
+## 0.18.0 (unreleased)
+
+- Share [phrase definitions](docs/display.md#local-phrase-definitions) across one compact header, include leading whitespace and score repeated code and long identifiers. Expand up to sixteen aliases while retaining earlier display histories.
+- Add [local Ollama selection](docs/local.md) with explicit omissions, required lines and a bounded list of source blocks. Run it on demand in either client.
+- Preserve existing hooks, raw mode, tool exclusions and session storage limits.
+
 ## [0.17.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.17.0)
 
 - Shorten repeated fields in [shell displays](docs/display.md#local-phrase-definitions) and compare layouts that preserve larger repeated blocks. Custom decoders should expand only the declared `%` or `@` aliases.

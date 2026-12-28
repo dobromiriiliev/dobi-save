@@ -36,13 +36,14 @@ def main(argv=None):
 
         return launch(argv[1:])
     cli = argparse.ArgumentParser(prog="dobi-save", description=__doc__)
-    cli.add_argument("--version", action="version", version="Dobi Save 0.17.0")
+    cli.add_argument("--version", action="version", version="Dobi Save 0.18.0")
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
-    from . import budget, desktop, focus, retrieve
+    from . import budget, desktop, focus, local, retrieve
 
     budget.add_commands(commands)
     focus.add_commands(commands)
+    local.add_commands(commands)
     retrieve.add_commands(commands)
     desktop.command(commands)
     commands.add_parser("codex", help="start Codex with automatic Code Mode displays")

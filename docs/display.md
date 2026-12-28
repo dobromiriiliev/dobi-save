@@ -73,7 +73,7 @@ In v0.13.0 a previous read can supply a match directly from its original text. I
 
 For a single original row, `[src4:6]` corresponds to `tuh.source(4, 6)`. Replace `tuh` with `show` for the manual helper. The original is the exact string previously supplied to the adapter in this session, including any upstream omissions. It is already stored for `recall`. Neither lookup executes a command or follows a nested reference. A missing read, invalid range or split surrogate pair raises a range error. Binary previews cannot supply original rows.
 
-Custom decoders should also update local definitions. The display adapter now uses two-character names such as `%A`, `@A` and `~A`. Read exactly two characters, then resume at the following character. Pre-existing labels disable that particular substitution. The v0.13.0 adapter uses a fresh storage namespace so old definitions are never decoded with the new syntax. The Python hooks retain their existing format.
+Custom decoders should also update local definitions. The display adapter now uses two-character names such as `&A`, `%A`, `@A` and `~A`. Read exactly two characters, then resume at the following character. Pre-existing labels disable that particular substitution. The v0.13.0 adapter uses a fresh storage namespace so old definitions are never decoded with the new syntax. The Python hooks retain their existing format.
 
 ### Numeric rows
 
@@ -118,11 +118,23 @@ A gap, inconsistent padding, a delimiter change or a protected diagnostic ends a
 
 After matching complete rows against earlier reads, the helper can shorten repeated phrases still visible in this display. A line such as `[tuh:literal %A = packages/core/src/worker/]` defines `%A` only for the current result. Replace each alias once with its definition. Count definition lines when reading line numbers, excluding only the read header. Only `+r` citations can use earlier aliased rows. The helper always skips the definitions themselves. It leaves common diagnostic rows, references and truncation markers alone.
 
+In v0.18.0 a display with two to sixteen definitions shares one header. For example,
+
+```text
+[tuh:dict 2] &A=packages/worker/|
+&B= status: |
+&A42&Bcomplete
+```
+
+The data row expands to `packages/worker/42 status: complete`. Read exactly the declared number of definition rows, including the first. Split after the two-character name and its equals sign. Only the **final** pipe on each row is a terminator. Every earlier pipe, equals sign and space belongs to the value. The first data row above is displayed row 3. Definition rows never supply references. Expand only the declared two-character names, in a single pass.
+
+The helper chooses one prefix per dictionary, trying `&`, then `%`, then `@` when existing data would collide. Names run from A through P. Existing `@` pairs in that range disable phrase substitution. A single definition keeps the earlier `[tuh:literal …]` form. Old histories retain their eight-letter alphabet.
+
 v0.17.0 uses `%A` through `%H` when available. If the original contains any of those pairs, including in a URL escape, the helper keeps the earlier `@A` through `@H` form. An existing `@A` through `@H` or `@P/` disables phrase substitution. Expand only the prefix declared in that display.
 
 The dictionary tries word starts and up to 4,096 extra positions around punctuation, separators, spaces, case changes and transitions between letters and digits. It compares shared prefixes across variants, recounts nonoverlapping uses after each substitution and charges for definitions and aliases. When adjacent lines recur as a block, the helper also tries leaving those rows available for `[here:…]` references. It compares the estimated cost of the resulting layouts.
 
-The helper compares up to 8,192 windows of 256 UTF-16 units, tries up to 256 phrases per pass and accepts up to eight definitions. When the first pass produces a dictionary, it also tries 64-unit windows. Each phrase needs at least seven units and two occurrences. Expansion must reproduce the input to the dictionary exactly. Automatic mode keeps lossy binary previews off.
+The helper compares up to 8,192 windows of 256 UTF-16 units, tries up to 256 phrases per pass and accepts up to sixteen definitions in v0.18.0. When the first pass produces a dictionary, it also tries 64-unit windows. Each phrase needs at least seven units and two occurrences. Expansion must reproduce the input to the dictionary exactly. Automatic mode keeps lossy binary previews off.
 
 ## Optional binary preview
 

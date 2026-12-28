@@ -82,8 +82,20 @@ assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <=
 // Control lines are never valid sources. Use only visible definitions.
 function decodeRows(lines) {
   const defs = new Map(), patterns = new Map(), rows = lines.slice();
+  const dict = /^\[tuh:dict (\d+)\] /.exec(lines[0]);
+  if (dict) {
+    lines = lines.slice();
+    const count = Number(dict[1]);
+    assert(count >= 2 && count <= 16);
+    lines[0] = lines[0].slice(dict[0].length);
+    for (let i=0; i<count; ++i) {
+      const [, key, value] = /^([@%&][A-P])=(.+)\|$/s.exec(lines[i]);
+      assert.equal(key[1], String.fromCharCode(65+i));
+      lines[i] = "[tuh:literal " + key + " = " + value + "]";
+    }
+  }
   for (let i = 0; i < lines.length; ++i) {
-    const label = /^\[tuh:literal ([@%][A-H]) = (.+)\]$/s.exec(lines[i]);
+    const label = /^\[tuh:literal ([@%&][A-P]) = (.+)\]$/s.exec(lines[i]);
     const table = /^\[tuh:rows (\d+)\] (.*)$/s.exec(lines[i]);
     const pattern = /^\[tuh:template (~[A-P]) = (.*)\]$/s.exec(lines[i]);
     if (pattern) {
@@ -113,7 +125,7 @@ function decodeRows(lines) {
         assert.equal(values.length, 0);
       }
     } else if (defs.size && !lines[i].includes("[tuh:")) {
-      rows[i] = lines[i].replace(defs.has("%A") ? /%[A-H]/g : /@[A-H]/g, name => {
+      rows[i] = lines[i].replace(new RegExp(defs.keys().next().value[0] + "[A-P]", "g"), name => {
         assert(defs.has(name));
         return defs.get(name);
       });
@@ -126,7 +138,9 @@ function expand(show, display) {
   const [header, ...lines] = display.split("\n");
   const id = Number(/^\[tuh:read (\d+)\]$/.exec(header)[1]);
   const decoded = decodeRows(lines), out = [];
+  const entries = Number(/^\[tuh:dict (\d+)\] /.exec(lines[0])?.[1] || 0);
   for (const [offset, line] of lines.entries()) {
+    if (offset < entries) continue;
     const ref = /^\[(?:(\+)?r(\d+)|here):(\d+)(?:-(\d+))?\]$/.exec(line);
     const range = /^\[tuh:lines (\d+)-(\d+) width (\d+) (tab|space|:|-)\]$/.exec(line);
     if (/^\[tuh:(?:template |literal |rows )/.test(line)) continue;
@@ -189,6 +203,43 @@ function expand(show, display) {
   }
   return expanded.join("\n");
 }
+
+const dictSample = Array.from({length: 65}, (_, i) =>
+  "    run_queue | very_long_worker_group: " + i + " task/resources/subfolder/" + String.fromCharCode(65+i%20) + " (" + i*i + ")   "
+).join("\r\n");
+for (const [flag, prefix] of [["", "&"], ["&B", "%"], ["&J %P", "@"]]) {
+  const test = make("dict" + prefix);
+  const alert = "WARNING " + flag + " task/resources/subfolder/";
+  const raw = dictSample + "\r\n" + alert;
+  test(cmd, result(raw));
+  assert(shown.includes("[tuh:dict 2] " + prefix + "A=    run_queue | very_long_worker_group: |\n"));
+  assert(shown.endsWith(alert));
+  assert.equal(expand(test, shown), raw);
+  assert.throws(() => test.rows(1, 2), RangeError);
+  assert.throws(() => test.slice(1, 1, 1, 2), RangeError);
+  assert.equal(test.rows(1, 3, 67), dictSample + "\r");
+  test(cmd, result(raw));
+  assert(shown.includes("[+r1:3-67]"));
+  assert.equal(expand(test, shown), raw);
+}
+const multiWords = "orchard telescope quasar asteroid gallery freedom sailor polygon terrace gutter canyon mermaid origin sunbeam climate engine".split(" ");
+const repeatedFields = Array.from({length:320}, (_,i) => {
+  const word = multiWords[i%16];
+  return word + "/" + word + "://" + word + "#" + (30*i) + String.fromCharCode(97+i%20);
+}).join("\n");
+const fullDict = make("sixteen");
+fullDict(cmd, result(repeatedFields));
+assert(shown.includes("[tuh:dict 16] &A="));
+assert(shown.includes("\n&P="));
+assert.equal(expand(fullDict, shown), repeatedFields);
+assert.equal(fullDict.rows(1, 17, 336), repeatedFields);
+assert.throws(() => fullDict.rows(1, 16), RangeError);
+
+const legacyPercent = make("legacyPercent");
+data.set("tuh/display/v2/legacyPercent", {next: 2, reads: [{
+  id: 1, raw: "abc %I", view: "[tuh:literal %A = abc]\n%A %I"
+}]});
+assert.equal(legacyPercent.rows(1, 2), "abc %I");
 
 const hybrid = make("hybrid");
 const phrase = "packages/runners/src/queue/jobs/archive/reports/v1/tasks/worker/queue/";

@@ -14,7 +14,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Avoid trading a short, cheap phrase for a long marker. This is a
   // bounded density estimate, not a substitute for a model tokenizer.
   const pieces = value => (value.match(/[A-Za-z]+|[0-9]{1,3}|[^\sA-Za-z0-9]/gu) || []).length;
-  const alias = /@[A-H]/;
+  const alphabet = "ABCDEFGHIJKLMNOP";
+  const alias = /@[A-P]/;
   const template = /^~[A-P]/;
   const numbers = /[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g;
   const protectedRow = row => isCite.test(row) || row.includes(marker) || template.test(row) || alert.test(row) ||
@@ -24,7 +25,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Factor repeated phrases only after cross-read matching. A definition
   // belongs to this display alone. It never covers a warning or a reference.
   function factor(body, raw, narrow = false, reserved = null) {
-    if (body.length < 512 || alias.test(raw) || raw.includes("@P/")) return body;
+    if (body.length < 512 || alias.test(raw)) return body;
     const rows = body.split("\n");
     const keep = rows.map((row, i) => reserved?.has(i) || protectedRow(row));
     const windows = [];
@@ -37,6 +38,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
       if (keep[i]) continue;
+      // Include leading indentation as part of a repeated code prefix.
+      if (line.length >= 7 && /^\s/.test(line)) windows.push(line.slice(0, width));
       for (const {index} of line.matchAll(/(?:^|(?<=[\s:=({\["',;]))(?=\S)/g)) {
         if (line.length - index < 7 || windows.length === 8192) break;
         windows.push(line.slice(index, index + width));
@@ -67,8 +70,12 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         // A shared prefix may end midway through a numeric field. Keep
         // its sign and digits together, including leading zeroes.
         if (/\d/.test(a[entry.n])) key = key.replace(/[-+]?[.\d]*$/, "");
-        key = key.trimEnd();
-        if (key.length < 7 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
+        // Keep shared padding, including a trailing space before a field.
+        // Never include the CR of a CRLF line ending in the definition.
+        key = key.replace(/\r$/, "");
+        // Keep mantissas and exponents legible when the value changes.
+        if (/^[eE][+-]\d/.test(key) || /[+-]\.$/.test(key)) continue;
+        if (key.length < 7 || !key.trim() || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
         votes.set(key, Math.max(votes.get(key) || 0, i - first));
       }
       if (n >= 7 && (!stack.length || stack[stack.length-1].n < n)) {
@@ -80,23 +87,26 @@ function createDisplay({ load, store, text }, scope, options = {}) {
 
     const label = (name, key) => "[tuh:literal " + name + " = " + key + "]\n";
     const choices = [];
-    const aliasCost = pieces("@A"), headerCost = pieces(label("@A", ""));
+    // A compact entry costs a few delimiters plus its share of the
+    // preamble. Charge long words, mixed-case boundaries and indentation
+    // that a simple count of punctuation and word runs misses.
+    const aliasCost = 1.5, headerCost = 6;
     for (const [key, count] of votes) {
       // Adjacent punctuation often shares a token. Discount it in pairs.
       const cost = pieces(key) - (key.match(/[^\s\p{L}\p{N}]{2}/gu) || []).length;
-      const perCopy = cost - aliasCost;
+      const perCopy = cost - aliasCost + (key.match(/[a-z]{9,}|[a-z][A-Z]| {4,}/g) || []).length;
       const overhead = cost + headerCost;
       const net = perCopy * count - overhead;
       const units = (key.length - 2) * count - label("@A", key).length;
       if (net > 0 && units >= 8) {
-        choices.push({key, perCopy, overhead, gain: narrow ? units : 4 * net + units});
+        choices.push({key, perCopy, overhead, gain: narrow ? units : 24 * net + units});
       }
     }
     const top = choices.sort((a,b) => b.gain - a.gain).slice(0,256);
     const defs = new Map();
     let header = "";
     for (const {key, perCopy, overhead} of top) {
-      const name = "@" + "ABCDEFGH"[defs.size];
+      const name = "@" + alphabet[defs.size];
       const definition = label(name, key);
       // Recount disjoint matches after earlier substitutions. Never nest
       // definitions, nor commit a candidate that no longer pays for itself.
@@ -113,12 +123,12 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       defs.set(name, key);
       header += definition;
       for (const [i,line] of edits) rows[i] = line;
-      if (defs.size === 8) break;
+      if (defs.size === alphabet.length) break;
     }
     if (!header) return body;
     const out = rows.join("\n");
     // Reject overlapping aliases or an ambiguous boundary.
-    if (out.replace(/@[A-H]/g, name => defs.get(name)) !== body) return body;
+    if (out.replace(/@[A-P]/g, name => defs.get(name)) !== body) return body;
     const result = header + out;
     // Long candidates can crowd out a shorter, more frequent phrase.
     if (!narrow) {
@@ -203,9 +213,20 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Restore only self-contained literals. Keep one slot per displayed row
   // and leave all control lines in place so no match can traverse a reference.
   function literalRows(rows) {
-    // Old views may contain literal percent escapes alongside @ definitions.
-    // Only the prefix actually declared in this read denotes an alias.
     let localAlias;
+    // Normalize the compact preamble to the original control rows before
+    // indexing. A definition must never be used as evidence or as a slice.
+    const compact = rows[0].startsWith("[tuh:dict ");
+    if (compact) {
+      const lead = /^\[tuh:dict ([2-9]|1[0-6])\] /.exec(rows[0]);
+      if (!lead || rows.length <= Number(lead[1])) throw Error("Invalid dictionary");
+      rows[0] = rows[0].slice(lead[0].length);
+      for (let i = 0; i < Number(lead[1]); ++i) {
+        const entry = /^([@%&][A-P])=(.+)\|$/s.exec(rows[i]);
+        if (!entry || entry[1][1] !== alphabet[i]) throw Error("Invalid definition");
+        rows[i] = "[tuh:literal " + entry[1] + " = " + entry[2] + "]";
+      }
+    }
     const defs = new Map(), patterns = new Map(), expanded = new Set();
     // Do not amplify a malformed entry supplied by the backing store.
     let remaining = 65536;
@@ -226,12 +247,15 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     }
     for (let i = 0; i < rows.length; ++i) {
       const line = rows[i];
-      const label = /^\[tuh:literal ([@%][A-H]) = (.+)\]$/s.exec(line);
+      const label = /^\[tuh:literal ([@%&][A-P]) = (.+)\]$/s.exec(line);
       const count = table.exec(line);
       const spec = /^\[tuh:template (~[A-P]) = (.+)\]$/s.exec(line);
       if (label) {
         const name = label[1];
-        if (!localAlias) localAlias = name[0] === "%" ? /%[A-H]/g : /@[A-H]/g;
+        if (!localAlias) {
+          // In pre-v0.18.0 views %I or @J may be literal data.
+          localAlias = new RegExp(name[0] + (compact ? "[A-P]" : "[A-H]"), "g");
+        }
         if (!name.match(localAlias) || defs.has(name)) throw Error("Invalid literal");
         defs.set(name, label[2]);
       } else if (count) {
@@ -392,7 +416,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     for (let i = (reads?.length || 0) - 1; i >= 0 && scan > 0; --i) {
       const { id, body, original } = reads[i];
       const rows = body.split("\n");
-      const expanded = body.includes("[tuh:template ") || body.includes("[tuh:rows ") || body.includes("[tuh:literal ")
+      const expanded = body.startsWith("[tuh:dict ") || body.includes("[tuh:template ") || body.includes("[tuh:rows ") || body.includes("[tuh:literal ")
         ? literalRows(rows) : null;
       for (let j = 0; j < rows.length && scan-- > 0; ++j) remember(id, rows, j, expanded);
       // A compressed view can separate adjacent lines or hide a matching
@@ -522,7 +546,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const labels = [];
     choices.sort((a, b) => b.gain - a.gain);
     for (const {pattern, rows, group} of choices.slice(0,16)) {
-      const name = "~" + "ABCDEFGHIJKLMNOP"[labels.length];
+      const name = "~" + alphabet[labels.length];
       labels.push("[tuh:template " + name + " = " + pattern + "]");
       group.forEach((r,j) => {lines[r.i] = name + rows[j];});
     }
@@ -569,6 +593,27 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const normal = bestLocal(body);
     const scattered = scatter(body, raw);
     return scattered === body ? normal : prefer(normal, bestLocal(scattered));
+  }
+
+  // Keep one row per definition. This preserves [here:...] offsets and
+  // avoids counting a fresh copy of the same long label on every row.
+  // The final pipe makes trailing spaces visible. All earlier pipes are data.
+  function dictionary(body, raw) {
+    const rows = body.split("\n"), labels = [];
+    for (const row of rows) {
+      const m = /^\[tuh:literal (@[A-P]) = (.+)\]$/s.exec(row);
+      if (!m) break;
+      labels.push(m[1] + "=" + m[2] + "|");
+    }
+    if (labels.length >= 2) {
+      labels[0] = "[tuh:dict " + labels.length + "] " + labels[0];
+      rows.splice(0, labels.length, ...labels);
+      body = rows.join("\n");
+      if (!/&[A-P]/.test(raw)) return body.replace(/@([A-P])/g, "&$1");
+    }
+    // Single definitions retain the earlier spelling. Never interpret
+    // existing escapes, source annotations or diagnostics as aliases.
+    return /%[A-P]/.test(raw) ? body : body.replace(/@([A-P])/g, "%$1");
   }
 
   function format(command, result) {
@@ -624,11 +669,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       shorter = best(packed);
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
     }
-    // Switch alphabet only after checking the original, including lines
-    // outside the dictionary. %A through %H may be literal URL escapes.
-    if (!binary && shorter.includes("[tuh:literal @") && !/%[A-H]/.test(raw)) {
-      shorter = shorter.replace(/@([A-H])/g, "%$1");
-    }
+    if (!binary && shorter.startsWith("[tuh:literal ")) shorter = dictionary(shorter, raw);
     const view = shorter.length + 24 < raw.length &&
       (binary || pieces(shorter) + 8 < pieces(raw)) ? shorter : null;
     if (binary && !view) return raw;
