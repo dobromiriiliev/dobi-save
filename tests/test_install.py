@@ -42,6 +42,19 @@ class Profiles(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return result.stdout + result.stderr
 
+    @unittest.skipUnless(os.name == "posix", "POSIX nested hooks only")
+    def test_open_session_can_still_resolve_old_command(self):
+        self.env["SHELL"] = "/bin/zsh"
+        self.cli("install", "codex", "--code-mode")
+        script = self.codex / "token-use-harness" / "code_mode.py"
+        original = script.read_bytes()
+        self.cli("install", "codex", "--adaptive")
+        self.assertEqual(original, script.read_bytes())
+        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
+        self.cli("status", "codex")
+        self.cli("uninstall", "codex")
+        self.assertFalse(script.exists())
+
     def test_adaptive_migration(self):
         self.env["SHELL"] = "/bin/zsh"
         self.cli("install", "both", "--hooks-only", "--skip-command", "token-lens")

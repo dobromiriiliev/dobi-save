@@ -26,6 +26,8 @@ Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/do
 
 ### Adaptive installation
 
+**Upgrading while Codex is open?** Use the [open-session installer](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save-open-sessions.pyz) in place of dobi-save.pyz for all commands, including status and uninstall. Verify its [checksum](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save-open-sessions.pyz.sha256). It retains the inactive script for older processes that cached its path. The original v0.24.0 installer is suitable for new installations or upgrades after closing Codex. Restart the app after upgrading.
+
 Use this option to switch the existing managed filter in place or install it for the first time.
 
 ```sh

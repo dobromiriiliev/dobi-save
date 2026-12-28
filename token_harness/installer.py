@@ -389,6 +389,9 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips, reuse):
         if entries != [group]:
             raise ValueError("Missing, modified or duplicate Code Mode hook")
         index = groups.index(group)
+    elif "inactive_pre_digest" in state:
+        if entries or previous is None or sha(previous) != state["inactive_pre_digest"]:
+            raise ValueError(f"Changed inactive Code Mode adapter at {path}")
     elif previous is not None or entries:
         raise ValueError(f"Unmanaged Code Mode adapter at {path}")
     enabled = old is not None
@@ -410,11 +413,18 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips, reuse):
 
     if args.cmd == "uninstall" or not enabled:
         if old is None:
+            if args.cmd == "uninstall" and "inactive_pre_digest" in state:
+                return [Change(path, previous, None)]
             return []
         groups.pop(index)
         if not groups and old["created"]:
             del hooks["PreToolUse"]
         del state["code_mode"]
+        # Existing app-server processes cache hook commands until restart.
+        # Keep the verified script available without registering it again.
+        if args.cmd == "install" and state.get("adaptive"):
+            state["inactive_pre_digest"] = old["digest"]
+            return []
         return [Change(path, previous, None)]
     source = files("token_harness").joinpath(path.name).read_bytes()
     if args.cmd == "status":
@@ -427,6 +437,7 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips, reuse):
         "zsh",
     ):
         raise ValueError("Code Mode requires bash or zsh on a POSIX system")
+    state.pop("inactive_pre_digest", None)
     state["code_mode"] = dict(
         digest=sha(source), created=old["created"] if old else "PreToolUse" not in hooks
     )
