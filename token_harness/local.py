@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -53,7 +54,7 @@ def request(port, path, data=None, timeout=60):
 
 
 @contextmanager
-def server(port, start):
+def server(port, start, *, context=None):
     if not start:
         yield port
         return
@@ -63,7 +64,12 @@ def server(port, start):
         port = sock.getsockname()[1]
     env = dict(os.environ, OLLAMA_HOST=f"{HOST}:{port}", OLLAMA_NO_CLOUD="1", OLLAMA_NOPRUNE="1",
                OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="1")
-    proc = subprocess.Popen(["ollama", "serve"], env=env, stdin=subprocess.DEVNULL,
+    if context:
+        env["OLLAMA_CONTEXT_LENGTH"] = str(context)
+    executable = "ollama"
+    if sys.platform == "darwin" and Path("/opt/homebrew/bin/ollama").is_file():
+        executable = "/opt/homebrew/bin/ollama"
+    proc = subprocess.Popen([executable, "serve"], env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
@@ -87,7 +93,7 @@ def server(port, start):
                 proc.wait()
 
 
-def pick(port, model, query, blocks):
+def local_info(port, model):
     if (not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)?(?::[a-zA-Z0-9_.-]+)?", model)
             or "cloud" in model.lower()):
         raise ValueError("choose an installed local model")
@@ -108,8 +114,13 @@ def pick(port, model, query, blocks):
     context = meta.get(str(details.get("family")) + ".context_length")
     if type(context) is not int or context < 4096:
         raise ValueError("cannot verify the local model context size")
+    return model, context, info.get("capabilities") or []
+
+
+def pick(port, model, query, blocks):
+    model, context, _ = local_info(port, model)
     schema = {"type": "object", "properties": {
-        "pick": {"type": "array", "items": {"type": "integer"}, "maxItems": 8}
+        "pick": {"type": "array", "items": {"type": "integer", "enum": list(blocks)}, "maxItems": 8}
     }, "required": ["pick"], "additionalProperties": False}
     prompt = json.dumps({"question": query, "blocks": blocks}, ensure_ascii=False)
     size = min(context, 12288)
@@ -142,7 +153,7 @@ def terms(text):
             if word not in ignore}
 
 
-def select(text, query, limit, keep, rank):
+def select(text, query, limit, keep, rank, *, label="", restricted_fallback=False):
     """Only original text can reach stdout. Count all annotations in the budget."""
     if (not text or len(text.encode()) > MAX_INPUT or
             re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text) or "\r" in text.replace("\r\n", "")):
@@ -166,7 +177,7 @@ def select(text, query, limit, keep, rank):
         return text
 
     def render(indices):
-        parts = [f"[tuh:local excerpt, {len(indices)}/{len(rows)} lines]\n"]
+        parts = [f"[tuh:local excerpt{label}, {len(indices)}/{len(rows)} lines]\n"]
         prev = -1
         for i in sorted(indices):
             if i > prev + 1:
@@ -211,7 +222,15 @@ def select(text, query, limit, keep, rank):
     selected = set(must)
     matched = False
     # Reserve the best lexical match even when the model overlooks it.
-    picks = rank(query, blocks)
+    try:
+        picks = rank(query, blocks)
+    except PermissionError:
+        # A restricted shell can prohibit even a loopback bind. Keep its policy
+        # intact and return only the strongest matching block, clearly labelled.
+        if not restricted_fallback or not anchors:
+            raise
+        label = " via text match, Ollama blocked"
+        picks = []
     for first in dict.fromkeys(anchors + picks):
         if type(first) is not int or first not in blocks:
             raise ValueError("invalid source block")
@@ -223,35 +242,93 @@ def select(text, query, limit, keep, rank):
     return render(selected)
 
 
+# Client routing is explicit. Never infer permission to scan a directory,
+# ingest an open transcript, or forward a shell pipeline to this command.
+PRIVATE = {".ssh", ".gnupg", ".aws", ".azure", ".kube", ".netrc", ".npmrc", ".pypirc",
+           ".git", ".env", "credentials", "credentials.json", "auth.json",
+           "id_rsa", "id_ed25519", "id_ecdsa", "keychains", "secrets.json"}
+SENSITIVE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\b(?:gh[pousr]_|sk-(?:proj-)?)[\w-]{20,}|"
+    r"\bAKIA[A-Z0-9]{16}\b|\bBearer\s+[\w=./+-]{12,}|"
+    r"""\b(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["']?[^\s"'{}$]{8,}""",
+    re.I,
+)
+
+
+def client_text(filename):
+    if filename == "-":
+        raise ValueError("--auto requires a single source file")
+    path = Path(filename).absolute()
+    if path.resolve(strict=True) != path:
+        raise ValueError("use a direct path without symlinks or parent traversal")
+    parts = [p.casefold() for p in path.parts]
+    if (PRIVATE.intersection(parts) or any(p.startswith(".env.") for p in parts)
+            or path.suffix.lower() in {".pem", ".p12", ".key", ".pfx", ".jsonl"}
+            or any(a == ".codex" and b in {"sessions", "archived_sessions"} or
+                   a == ".claude" and b in {"projects", "transcripts"}
+                   for a, b in zip(parts, parts[1:]))):
+        raise ValueError("private file or session format excluded from --auto")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if not path.is_file():
+        raise ValueError("select a regular file")
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("select a regular file")
+        return stream.read(MAX_INPUT + 1).decode("utf-8")
+
+
+def client_model(filename, query):
+    """Select exactly one local model. Never cascade an excerpt to another model."""
+    if Path(filename).suffix.lower() in {".log", ".out", ".txt"}:
+        return DEFAULT_MODEL
+    if re.search(r"\b(?:how|why|compare|trace|interaction|workflow|lifecycle)\b", query, re.I):
+        return "qwen4:latest"
+    return "granite3.3:8b"
+
+
 def run(args):
     if not 1 <= args.port <= 65535:
         raise ValueError("invalid local port")
-    if args.file == "-":
-        data = sys.stdin.buffer.read(MAX_INPUT + 1)
+    if args.auto:
+        value = client_text(args.file)
+        if any(SENSITIVE.search(v) for v in [value, args.query, *args.keep]):
+            raise ValueError("possible credential in request, skipping local selection")
+        if re.search(r"(?m)^\[(?:omitted |tuh:)", value):
+            raise ValueError("existing display markers, use the original source")
+    elif args.file == "-":
+        value = sys.stdin.buffer.read(MAX_INPUT + 1).decode("utf-8")
     else:
         path = Path(args.file)
         if not path.is_file():
             raise ValueError("select a regular file")
         with path.open("rb") as source:
-            data = source.read(MAX_INPUT + 1)
+            value = source.read(MAX_INPUT + 1).decode("utf-8")
+
+    model = args.model or (client_model(args.file, args.query) if args.auto else DEFAULT_MODEL)
 
     def rank(query, blocks):
-        with server(args.port, args.start) as port:
-            return pick(port, args.model, query, blocks)
+        with server(args.port, args.start or args.auto) as port:
+            return pick(port, model, query, blocks)
 
-    result = select(data.decode("utf-8"), args.query, args.limit_bytes, args.keep, rank)
+    label = f" via {model}" if args.auto and not args.model else ""
+    result = select(value, args.query, args.limit_bytes, args.keep, rank, label=label,
+                    restricted_fallback=args.auto and not args.model)
     sys.stdout.buffer.write(result.encode())
     return 0
 
 
 def add_commands(commands):
+    from . import chat
+    chat.add_commands(commands)
     cli = commands.add_parser("local", help="ask local Ollama to select verbatim excerpts")
     cli.add_argument("file", nargs="?", default="-", help="UTF-8 file, defaults to stdin")
     cli.add_argument("--query", "-q", required=True)
     cli.add_argument("--keep", action="append", default=[], help="pin all matching lines")
-    cli.add_argument("--model", default=DEFAULT_MODEL)
+    cli.add_argument("--model", help="explicit local model, overrides automatic selection")
     cli.add_argument("--limit-bytes", type=int, default=4096)
     group = cli.add_mutually_exclusive_group()
     group.add_argument("--port", type=int, default=11434, help="existing loopback server port")
     group.add_argument("--start", action="store_true", help="start and stop a temporary Ollama server")
+    group.add_argument("--auto", action="store_true",
+                       help="choose one installed model and start temporary local Ollama for one file")
     cli.set_defaults(handler=run)

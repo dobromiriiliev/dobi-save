@@ -1,8 +1,47 @@
-# Select evidence with a local Ollama model
+# Use Ollama in Codex and Claude Code
 
 Use `local` when a particular question matters more than reading the entire file. This optional command works from the shell in Codex or Claude Code. It prints original excerpts, line counts and explicit gaps. The automatic hooks never call a model. Keep the original file available for follow-up.
 
-## Quick start
+## One question about a file
+
+With the `dobi-save` executable on your path, try
+
+```sh
+dobi-save local src/worker.py --auto -q 'How does the job retry after a timeout?'
+```
+
+From a checkout, replace `dobi-save` with `python3 -m token_harness`. With the zip application, use `python3 dist/dobi-save.pyz`. The `--auto` option selects one installed model per large file and runs a temporary Ollama server. Files within the byte budget skip inference. You can override the selection with `--model TAG`.
+
+| First matching condition | Default tag |
+| --- | --- |
+| File ends in `.log`, `.out` or `.txt` | `deepseek-r1:8b` |
+| Question includes how, why, compare, trace, interaction, workflow or lifecycle | `qwen4:latest` |
+| Other focused source questions | `granite3.3:8b` |
+
+For instruction-based selection, put this rule once in your Codex `AGENTS.md` or Claude Code `CLAUDE.md`, adjusting the executable path as needed.
+
+> For one focused question about a single large, non-sensitive source file or plain log, use `dobi-save local 'FILE' --auto -q 'QUESTION'` once. Keep exact searches and directories on your existing search tool. Never re-filter excerpts or use this for transcripts, secrets, edits or full reviews.
+
+The assistant decides when to follow the rule. Keep ordinary tool permissions in place. If the shell denies Ollama startup with a permission error, automatic routing can return the strongest matching six-line block plus protected lines. The header says `via text match, Ollama blocked`. No fallback runs for an explicit model, a missing match or invalid model output. If the shell blocks the entire command, the client must handle that refusal.
+
+Automatic mode requires a direct regular file. It rejects stdin, symlinks, common credential paths, session formats, existing display markers and some credential patterns in the input or question. These checks cannot identify every secret. Use only files approved for the calling client. A hosted client can see the question and selected lines. The model's generated text never replaces the evidence.
+
+## Run a client on a local model
+
+```sh
+dobi-save chat codex
+dobi-save chat claude
+dobi-save chat codex --model deepseek-r1:8b -q 'Explain the difference between a stack and a queue.'
+dobi-save chat claude --model qwen4:latest -q 'What does a process exit code of zero mean?'
+```
+
+The default chat model is `qwen4:latest`. A compatible local tag must support tools and a 65,536-token context. The `chat` command launches a temporary loopback server, verifies the selected model and runs the installed client. Closing the session stops that server. No model downloads or persistent provider changes are needed. The local route applies to the launched process. Starting the desktop app or a normal CLI session still uses your existing provider.
+
+Codex receives a per-process [Responses API provider](https://docs.ollama.com/integrations/codex) with web search disabled. Claude Code uses the [Anthropic-compatible local endpoint](https://docs.ollama.com/integrations/claude-code) and user settings, with external MCP configurations and slash commands disabled for this launch. Check user settings for provider overrides before use. Client features, tools, hooks, logs and network access have their own policies. This launcher routes model inference and does not provide network isolation.
+
+Omit `-q` for an interactive session. For one question, `-q` requests an ephemeral session without interactive approvals. This one-shot Codex path also skips apps, plugins, saved memory reads and subagents to keep the tool catalog small. Regular client sessions retain their normal configuration. Commands that require approval may be unavailable. Local inference can be slower than hosted inference, especially when loading a model or a large tool catalog. A local chat still spends context tokens and consumes memory.
+
+## Manual selection
 
 Choose a locally installed GGUF or native MLX model. The default is `deepseek-r1:8b`. An existing Ollama server must be listening on IPv4 loopback, or you can use `--start` to start a temporary one. The command never downloads models. If you need weights, install them separately with Ollama before the first use.
 

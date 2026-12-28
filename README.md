@@ -12,11 +12,13 @@ Python 3.10+ · Standard library hooks · No telemetry · Offline evaluator
 
 The Code Mode adapter now shares a [dictionary header](docs/display.md#local-phrase-definitions) across repeated phrases and preserves common indentation. Custom decoders need to recognize `[tuh:dict N]` and the declared two-character aliases. Existing Python hooks and Claude Code settings stay unchanged.
 
-The optional [local Ollama command](docs/local.md) selects original lines for a question before a hosted assistant sees the result. It marks omissions, preserves pinned lines and leaves automatic hooks model-free. Try it from this checkout with `deepseek-r1:8b` installed, or pass `--model` with another local GGUF or MLX tag.
+The optional [local Ollama commands](docs/local.md) let you select original lines for one question or run an entire client on a local model. The hooks themselves stay model-free. Install the relevant model first. The following examples use Qwen 4.
 
 ```sh
-python3 -m token_harness local token_harness/hook.py --start \
-  -q 'Where are repeated blocks detected?' --keep 'def repeated_blocks('
+python3 -m token_harness local token_harness/hook.py --auto \
+  -q 'How are repeated blocks detected?' --keep 'def repeated_blocks('
+python3 -m token_harness chat codex
+python3 -m token_harness chat claude
 ```
 
 ## Benchmark on 2,764 Codex commands
