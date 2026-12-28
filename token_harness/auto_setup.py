@@ -9,7 +9,7 @@ import shutil
 import sys
 from zipfile import ZipFile, ZipInfo
 
-from . import local, ollama_setup
+from . import calibrate, local, ollama_setup
 from .installer import CLIENTS, FOLDER, Change, apply, dump, parse, profile, read, sha
 from .prompt import EVENT
 
@@ -26,6 +26,8 @@ def add_commands(group):
         parser.add_argument("target", choices=(*CLIENTS, "both"), nargs="?", default="both")
         if action == "auto":
             parser.add_argument("--model", type=local.model_tag, help="use one installed model for every question")
+            parser.add_argument("--no-calibration", action="store_true",
+                                help="keep legacy result labels and skip synthetic model trials")
         if action != "auto-status":
             parser.add_argument("--dry-run", action="store_true")
         parser.set_defaults(handler=manage)
@@ -52,7 +54,7 @@ def belongs(item):
     return any(NAME in str(h) for h in item["hooks"])
 
 
-def plan(client, action, model, binary):
+def plan(client, action, model, binary, *, calibrate_labels=True):
     root, filename = profile(client)
     folder = root / FOLDER
     if folder.is_symlink():
@@ -76,6 +78,7 @@ def plan(client, action, model, binary):
                     or not Path(state["binary"]).is_file() or state["binary"] != binary):
                 raise ValueError(f"Refresh automatic lookup in {root}")
             print(f"{client} automatic lookup configured (check trust in the client)")
+            print("Display profile", state.get("labels", 0), "(requires current shell hooks or adapter)")
             return [], (state["model"],) if state["model"] else ollama_setup.AUTO
         if action == "auto-remove":
             groups.remove(found[0])
@@ -95,6 +98,12 @@ def plan(client, action, model, binary):
         state.update(version=1, new_file=before is None, added_hooks="hooks" not in data,
                      added_event=EVENT not in hooks)
     python = str(Path(getattr(sys, "_base_executable", None) or sys.executable).resolve())
+    # Invalidate the cached choice on a new hook, binary or model. A setup
+    # without calibration explicitly clears an existing profile.
+    if (state.get("model") != model or state.get("binary") != binary
+            or previous != package or type(state.get("labels")) is not int
+            or state.get("labels") not in (1, 2) or not calibrate_labels):
+        state.pop("labels", None)
     state.update(python=python, binary=binary, model=model, sha=sha(package))
     group = entry(script, sha(package), model, python, binary)
     if found:
@@ -106,7 +115,9 @@ def plan(client, action, model, binary):
     changes = [Change(script, previous, package), Change(manifest, raw, dump(state)),
                Change(config, before, dump(data))]
     print(client, group["hooks"][0]["command"])
-    return [c for c in changes if c.before != c.after], (model,) if model else ollama_setup.AUTO
+    edits = [c for c in changes if c.before != c.after or
+             (c.path == manifest and calibrate_labels and "labels" not in state)]
+    return edits, (model,) if model else ollama_setup.AUTO
 
 
 def manage(args):
@@ -121,16 +132,24 @@ def manage(args):
     if args.operation == "auto" and (not binary or not Path(binary).is_absolute()):
         raise ValueError("Install Ollama on an absolute PATH before enabling prompt lookups")
     if args.operation == "auto":
-        print("Prompt hooks may read a named project file or README.md for project setup questions "
-              "before file-tool approval. Selected lines enter the chat. Avoid sensitive profiles.")
+        print("Prompt hooks may read one named file, README.md for project setup questions, "
+              "or build.log or test.log for failure questions before file-tool approval. "
+              "Selected lines enter the chat. Avoid sensitive profiles.")
+    fit = args.operation == "auto" and not getattr(args, "no_calibration", False)
+    if fit:
+        print("Calibrate result labels with fixed synthetic examples on local Ollama if needed.")
     changes, tags, ready = [], set(), True
     for client in clients:
-        edits, models = plan(client, args.operation, getattr(args, "model", None) or "", binary)
+        edits, models = plan(client, args.operation, getattr(args, "model", None) or "", binary,
+                             calibrate_labels=fit)
         changes.extend(edits)
         tags.update(models)
         ready &= bool(models)
     for change in changes:
-        print("remove" if change.after is None else "write", change.path)
+        if change.after != change.before:
+            print("remove" if change.after is None else "write", change.path)
+        else:
+            print("update on successful calibration", change.path)
     if getattr(args, "dry_run", False):
         print("Preview only. No inference or changes.")
         return 0
@@ -138,6 +157,20 @@ def manage(args):
         ollama_setup.verify(tags, binary=binary)
     if args.operation == "auto-status":
         return 0 if ready else 1
+    if fit:
+        style = None
+        for edit in changes:
+            if edit.path.name != "prompt-auto.json":
+                continue
+            state = parse(edit.after, edit.path)
+            if "labels" in state:
+                continue
+            if style is None:
+                style = calibrate.train(binary, state["model"] or ollama_setup.AUTO[0])
+            if style in (1, 2):
+                state["labels"] = style
+                edit.after = dump(state)
+        changes = [c for c in changes if c.before != c.after]
     apply(changes)
     if changes:
         print("Restart sessions. Review the new UserPromptSubmit hook in Codex /hooks if present.")

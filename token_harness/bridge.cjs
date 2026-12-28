@@ -6,11 +6,11 @@ const { Duplex, Transform } = require("node:stream");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-function preload(skip, budget = 10000) {
+function preload(skip, budget = 10000, style = 0) {
   const source = name => readFileSync(join(__dirname, name), "utf8");
   return Buffer.from("try{(function(global,module){\n" + source("display.js") +
     "\n" + source("automatic.js") + "\nautomatic(global," + JSON.stringify(skip) +
-    "," + budget + ");})(globalThis);}catch{}\n");
+    "," + budget + "," + (style === 1 || style === 2 ? style : 0) + ");})(globalThis);}catch{}\n");
 }
 
 function varint(n) {
@@ -125,9 +125,9 @@ function relay(socket, host, prefix) {
   });
 }
 
-function serve(host, skip, owner) {
-  const standard = preload(skip);
-  const prefix = budget => budget == null || budget === 10000 ? standard : preload(skip, budget);
+function serve(host, skip, owner, style) {
+  const standard = preload(skip, 10000, style);
+  const prefix = budget => budget == null || budget === 10000 ? standard : preload(skip, budget, style);
   const server = http2.createServer();
   // The app-server multiplexes its sessions on one HTTP/2 connection.
   // A reconnect always gets a fresh native host with empty session stores.
@@ -146,5 +146,5 @@ function serve(host, skip, owner) {
   }
 }
 
-if (require.main === module) serve(process.argv[2],JSON.parse(process.argv[3]),Number(process.argv[4]));
+if (require.main === module) serve(process.argv[2],JSON.parse(process.argv[3]),Number(process.argv[4]), Number(process.argv[5]));
 module.exports = { prepare, preload, varint };

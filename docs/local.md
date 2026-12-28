@@ -4,7 +4,9 @@ Use `local` when a particular question matters more than reading the entire file
 
 ## Automatic prompt lookups
 
-Use the [v0.20.0 download](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.20.0/dobi-save.pyz) with Python 3.10+ on macOS or Linux. Install Ollama on an absolute PATH and choose a tag already present in `ollama list`. No command here downloads weights.
+**Automatic lookups can read a file before file-tool approval.** Selected lines can reach your chat provider. Sensitive-data filters can miss secrets.
+
+Use the [v0.21.0 download](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.21.0/dobi-save.pyz) with Python 3.10+ on macOS or Linux. Install Ollama on an absolute PATH and choose a tag already present in `ollama list`. No command here downloads weights.
 
 ```sh
 python3 dobi-save.pyz ollama auto both --model granite3.3:8b --dry-run
@@ -16,21 +18,38 @@ Replace `both` with `codex` or `claude` for one client. Omit `--model` to requir
 
 Check `UserPromptSubmit` in [Codex hooks](https://developers.openai.com/codex/hooks/) and [Claude Code hooks](https://code.claude.com/docs/en/hooks). Review the exact command and trust it in Codex through `/hooks` if appropriate. Restart both clients. Status checks installation and model availability. Only the client can confirm its active trust and policy.
 
+### Shorter result labels in v0.21.0
+
+During `ollama auto`, one local model checks three fixed examples. The model must recover all seven numeric fields, including line ranges and dictionary size. A shorter format must beat the standard one by at least four prompt tokens on the local tokenizer. Only the selected format number is saved alongside the normal setup metadata. No workspace files, chat messages or tool results enter this check. The model sees the artificial examples only. An unsuccessful check keeps standard labels. Model performance and token counts can differ on other inputs or with a different provider.
+
+This uses the specified model or Granite with automatic routing. A successful profile is reused across unchanged setups. `--dry-run` skips inference and writes. Use `ollama auto both --no-calibration` with the same model options to keep automatic file selection while restoring standard labels. `ollama auto-status both` reports the saved profile. Profile 0 means standard. Use current shell hooks for recent-result references and the current [Codex adapter](automatic.md) for read headers. The adapter reads the setting on startup. No per-command model request is needed.
+
 ### What triggers a read
 
-Ask one focused question about a relative path. Try “What is the retry destination for the heliotrope job in dispatch.log?” or “In src/worker.py, how does the queue handle backpressure?” Quotes or backticks around the path are optional. A direct question can omit the final question mark. The file must share terms with the question.
+Ask one focused question about a relative path. Try “What is the retry destination for the heliotrope job in dispatch.log?” or “In src/worker.py, how does the queue handle backpressure?” Quotes or backticks around the path are optional. A direct question can omit the final question mark. Ordinary named files must share terms with the question.
 
 For a short setup question such as “How do I install this project?” or “How can we test this repo?” the hook can use `README.md` without a filename. This applies only to specific forms of install, build, test, configure or start questions. The name `README` also resolves to `README.md`. Both use the current working directory only. The hook never looks in parent folders or scans a directory for a file.
+
+Version 0.21.0 adds the following forms in both clients.
+
+| Example | File and conditions |
+| --- | --- |
+| Which scheduler handles the queue in `bridge.ts:148`? | Keep line 148 plus up to two eligible lines on either side. Skip missing, out-of-range or withheld targets. |
+| Why did the build fail? | Look for a failure diagnostic in `build.log`. |
+| Why are the tests failing? | Look for a failure diagnostic in `test.log`. |
+| How do I run the tests for this project? | Check `README.md`. This never starts a test. |
+
+Implicit paths always refer to the current working directory. No log search or directory scan runs. Line-targeted and implicit failure excerpts have a 1,200-byte limit. The hook skips results that cannot fit required evidence. Only a named line or a matching failure question can bypass ordinary term overlap.
 
 - The parser accepts a narrow ASCII grammar of 12–420 characters. Multiple files, absolute paths, unsupported punctuation, some wording and requests for edits, exact searches and full reviews can all skip the lookup.
 - The hook checks for a regular UTF-8 source file, Markdown or reStructuredText document, plain text file or log beneath the current working directory, larger than 4 KiB and at most 256 KiB and 8,192 lines. It skips home and root as working directories, hidden components, symlinks, hard links and files owned by another user. It does not search folders or use transcripts as context.
 - It checks for sensitive paths, common credentials, personal data and already compacted excerpts. When a source line trips the check solely because it contains a known marker literal, a session identifier reference or a UUID-shaped constant, the hook withholds that line from both Ollama and the chat. Other flagged content cancels the lookup. Documents and logs always use the stricter file check. These heuristics can reject harmless content and miss sensitive material. This is a user-level hook. **It can read the document before normal file tool approval.** Do not enable it in profiles that handle confidential files or untrusted prompts.
-- It starts a temporary loopback Ollama server for eligible lookups. One locally verified model ranks a bounded shortlist. Only quoted original lines with gap markers and a caution about untrusted data enter the chat through `additionalContext`. Treat quoted instructions as data. The excerpt budget is 1,800 bytes for source code and 2,560 bytes for documents and logs. The full inserted context must fit both 3,500 bytes and half the source size. The chat provider can receive these lines even if selection is local.
+- It starts a temporary loopback Ollama server for eligible lookups. One locally verified model ranks a bounded shortlist. Only quoted original lines with gap markers and a caution about untrusted data enter the chat through `additionalContext`. Treat quoted instructions as data. Outside the 1,200-byte cases above, the excerpt budget is 1,800 bytes for source code and 2,560 bytes for documents and logs. The full inserted context must fit both 3,500 bytes and half the source size. The chat provider can receive these lines even if selection is local.
 - On errors, over-budget evidence or the 26-second internal timeout, the hook supplies no context and the chat proceeds normally. Nonmatching prompts skip inference. Load time and prompt overhead may outweigh the benefit for small questions. Verify omitted evidence before relying on it.
 
 ### Pause, update or remove
 
-Set `DOBI_SAVE_AUTO=0` in the environment that launches a client to suppress automatic context. Repeat `ollama auto` to refresh the archive or choose another model. Review a changed command in the client. The [installer](../token_harness/auto_setup.py) refuses to overwrite modified or duplicate entries.
+Set `DOBI_SAVE_AUTO=0` in the environment that launches a client to suppress automatic context and use standard labels in new processes. Repeat `ollama auto` to refresh the archive or choose another model. Review a changed command in the client. The [installer](../token_harness/auto_setup.py) refuses to overwrite modified or duplicate entries.
 
 ```sh
 python3 dobi-save.pyz ollama auto-remove both --dry-run

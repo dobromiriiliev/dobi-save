@@ -25,6 +25,7 @@ SENSITIVE_PATH = re.compile(
     r"login|keychain|(?:^|/)(?:CLAUDE|AGENTS|GEMINI|MEMORY|SKILL)[.]md$|(?:^|[./_-])(?:token|key|keys|access|env|export|chat|messages?|"
     r"personal|medical|payroll|config|settings|vault|users?|dump|backup|id_rsa|billing|customer|contacts?|patients?|messages|chatlog|profile)(?:[./_-]|$)", re.I)
 SENSITIVE_DATA = re.compile(
+    r"\b(?:[\w-]{1,64}[_-])?(?:token|key|secret|pwd|auth|authorization)[\x27\"]?\s*[:=]|"
     r"-----BEGIN|\b(?:bearer|password|passwd|credentials?|secret|session[_-]?id|authorization|"
     r"cookie|api[_-]?key|(?:access|refresh|auth)[_-]?token)\b|"
     r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:sk-|gh[pousr]_|AKIA)|"
@@ -47,6 +48,20 @@ SKIP = re.compile(
 PROJECT = re.compile(
     r"how (?:do|can|should) (?:i|we) (?:build|install|test|start|configure) "
     r"(?:this|the) (?:project|package|repository|repo|library|application|app)\??$", re.I)
+# The only additional implicit paths are fixed conventional filenames.
+# No glob, parent search, shell command, transcript, or directory listing.
+TESTS = re.compile(
+    r"how (?:do|can|should) (?:i|we) run (?:the )?(?:unit )?tests"
+    r"(?: (?:in|for) (?:this|the) (?:project|repo|repository|package))?\??$", re.I)
+FAILURE = re.compile(
+    r"(?:why (?:did|does) (?:my|the|this) (build|tests?) fail|"
+    r"why (?:is|are) (?:my|the|this) (build|tests?) failing|"
+    r"what (?:failed|went wrong) in (?:the )?(build|tests?) log)\??$", re.I)
+LOCATION = re.compile(r":([1-9][0-9]{0,3})(?=[ ?,'\x60\"]|$)")
+# Avoid treating "0 failed" or a passing run with a warning as a failure.
+FAILURE_LINE = re.compile(
+    r"(?im)^[ \t]*(?:\[?(?:error|fatal|fail(?:ed|ure)?|panic|traceback|exception)\b|"
+    r"[1-9]\d* (?:errors?|failed|failures?)\b)|\b(?:build|test) failed\b|: (?:fatal )?error:")
 PLAIN = {".md", ".mdx", ".rst", ".log", ".txt", ".out"}
 # In source, a guard string, property reference or UUID constant can trip
 # broad content heuristics. Withhold the entire row, including from Ollama.
@@ -59,7 +74,7 @@ SYNTAX = re.compile(
 
 
 def exclusions(name, value):
-    if local.SENSITIVE.search(value):
+    if local.SENSITIVE.search(value) or re.search(r"(?m)^\[read ?\d+(?: dict ?\d+)?\]", value):
         return None
     if Path(name).suffix.lower() in PLAIN:
         return None if SENSITIVE_DATA.search(value) else set()
@@ -74,20 +89,28 @@ def exclusions(name, value):
 
 
 def question(prompt):
-    """Parse a single focused request. Never return an inferred source path."""
+    """Accept a single named file or one of three fixed root filenames."""
     if not isinstance(prompt, str) or not 12 <= len(prompt) <= 420:
         return None
     text = prompt.strip().replace("’", "\x27")
+    # "run" is normally excluded. Only a complete how-to question can
+    # opt into this exception, never a request to run a command.
+    if TESTS.fullmatch(text.removesuffix(".")):
+        return "README.md", text
     if (not re.fullmatch(r"[\w .,/:\x27`?\"-]+", text, re.ASCII)
             or "?" in text[:-1] or ".." in text or SKIP.search(text)
             or SENSITIVE_DATA.search(text)):
         return None
     text = re.sub(r"^(?:please )?(?:(?:can|could|would) you )?(?:tell me |explain )?", "", text, flags=re.I)
     text = text.removesuffix(".")
+    if failure := FAILURE.fullmatch(text):
+        task = next(group for group in failure.groups() if group).lower()
+        return ("build.log" if task == "build" else "test.log"), text
     if PROJECT.fullmatch(text):
         return "README.md", text
     # A bare README is a conventional alias only when the question names it.
     text = re.sub(r"(?<![\w./-])readme(?![\w./-])", "README.md", text, flags=re.I)
+    text = re.sub(r"^(what|where|how|why)'s ", r"\1 is ", text, flags=re.I)
     paths = list(TARGET.finditer(text))
     if len(paths) != 1:
         return None
@@ -95,7 +118,13 @@ def question(prompt):
     if (SENSITIVE_PATH.search(path[0]) or re.search(r"[.](?:log|out|txt|md)[.]", path[0], re.I)
             or path[0].startswith(("/", "-"))):
         return None
-    rest = text[:path.start()] + " FILE " + text[path.end():]
+    stop = path.end()
+    location = LOCATION.match(text, stop)
+    if location:
+        if int(location[1]) > 8192:
+            return None
+        stop = location.end()
+    rest = text[:path.start()] + " FILE " + text[stop:]
     rest = " ".join(re.sub(r"""[`'"]""", "", rest).split())
     rest = re.sub(r"^((?:(?:in|from|using|for|within|according to) )?FILE)\s*[:,]\s*", r"\1 ", rest, flags=re.I)
     if (re.search(r"[/:.]|\bFILE\b.*\bFILE\b", rest) or
@@ -153,7 +182,12 @@ def lookup(event, binary, override=""):
     if omit is None or local.SENSITIVE.search(query):
         return None
     eligible = "".join(row for i, row in enumerate(value.splitlines(keepends=True)) if i not in omit)
-    if not terms.intersection(local.terms(eligible)):
+    position = LOCATION.match(query, query.index(name) + len(name)) if name in query else None
+    anchor = int(position[1]) if position else None
+    failure = FAILURE.fullmatch(query)
+    if failure and not FAILURE_LINE.search(eligible):
+        return None
+    if not (anchor or failure or terms.intersection(local.terms(eligible))):
         return None
     tag = override or local.client_model(name, query)
 
@@ -162,9 +196,10 @@ def lookup(event, binary, override=""):
             return local.pick(port, tag, q, blocks)
 
     source = Path(name).suffix.lower() not in PLAIN
-    budget = min(1800 if source else LIMIT, len(value.encode()) // 2 - 320)
+    ceiling = 1200 if failure or anchor else (1800 if source else LIMIT)
+    budget = min(ceiling, len(value.encode()) // 2 - 320)
     excerpt = local.select(value, query, budget, (), rank, label=f" via {tag}",
-                           omit=omit, source=source)
+                           omit=omit, source=source, anchor=anchor)
     if len(excerpt.encode()) * 2 > len(value.encode()):
         return None
     # Block injection of raw role delimiters. Never include model-generated prose.

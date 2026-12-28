@@ -158,12 +158,12 @@ def terms(text):
 
 
 def select(text, query, limit, keep, rank, *, label="", restricted_fallback=False,
-           omit=frozenset(), source=False):
+           omit=frozenset(), source=False, anchor=None):
     """Only original text can reach stdout. Count all annotations in the budget."""
     if (not text or len(text.encode()) > MAX_INPUT or
             re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text) or "\r" in text.replace("\r\n", "")):
         raise ValueError("use plain UTF-8 text up to 256 KiB")
-    if re.search(r"(?m)^\[tuh:", text):
+    if re.search(r"(?m)^\[(?:tuh:|read ?\d+(?: dict ?\d+)?\])", text):
         raise ValueError("already formatted by Dobi Save, provide the original text")
     if not query.strip() or len(query.encode()) > 1024:
         raise ValueError("use a nonempty question up to 1,024 bytes")
@@ -180,6 +180,11 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
             return ALERT.match(row.lstrip(" \t[("))
         return ALERT.search(row)
     must = {i for i, row in enumerate(rows) if i not in omit and alert(row)}
+    if anchor is not None:
+        if type(anchor) is not int or not 1 <= anchor <= len(rows) or anchor - 1 in omit:
+            raise ValueError("source line unavailable")
+        must.update(i for i in range(max(0, anchor - 3), min(len(rows), anchor + 2))
+                    if i not in omit)
     for term in keep:
         found = {i for i, row in enumerate(rows) if i not in omit and term in row}
         if not found:
@@ -216,6 +221,8 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
         hits = words & terms(body)
         names = sum(bool(pattern.search(body)) for pattern in exact)
         score = names * (1 + len(words)) + len(hits)
+        if anchor is not None and start < anchor <= start + 6:
+            score += 1_000_000
         chunks.append((-score, start, body))
     remaining = MAX_PROMPT
     blocks = {}
@@ -229,7 +236,7 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
             remaining -= cost
             if len(blocks) >= 96:
                 break
-    if not blocks:
+    if not blocks or (anchor is not None and ((anchor - 1) // 6 * 6 + 1) not in blocks):
         raise ValueError("no block fits the local context, narrow the input")
     selected = set(must)
     matched = False

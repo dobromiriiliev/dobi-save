@@ -32,6 +32,7 @@ class AutomaticLookup(unittest.TestCase):
         self.binary = str(Path(sys.executable).resolve())
         self.mock(patch.object(auto_setup.shutil, "which", return_value=self.binary))
         self.verify = self.mock(patch.object(auto_setup.ollama_setup, "verify"))
+        self.fit = self.mock(patch.object(auto_setup.calibrate, "train", return_value=1))
 
     def mock(self, obj):
         value = obj.start()
@@ -244,3 +245,76 @@ class AutomaticLookup(unittest.TestCase):
         self.assertIn("WARNING retain me", excerpt)
         with self.assertRaises(ValueError):
             prompt.local.select(value, "queue retry", 512, (), lambda q, b: [1])
+
+    def test_calibrate_once_and_clear(self):
+        self.cli("auto", "--dry-run")
+        self.fit.assert_not_called()
+        self.cli("auto")
+        self.cli("auto")
+        self.cli("auto-status")
+        self.fit.assert_called_once_with(self.binary, "granite3.3:8b")
+        for root in (self.cx, self.cl):
+            state = json.loads((root / auto_setup.FOLDER / "prompt-auto.json").read_bytes())
+            self.assertEqual(state["labels"], 1)
+        self.cli("auto", "--no-calibration")
+        self.fit.assert_called_once()
+        for root in (self.cx, self.cl):
+            self.assertNotIn("labels", json.loads(
+                (root / auto_setup.FOLDER / "prompt-auto.json").read_bytes()))
+        self.cli("auto", "--model", "small")
+        self.fit.assert_called_with(self.binary, "small:latest")
+        self.cli("auto-remove")
+        self.assertEqual(self.snapshot(), {})
+
+    def test_implicit_log_questions_are_narrow(self):
+        for text, file in (("Why did the build fail?", "build.log"),
+                           ("Why are the tests failing?", "test.log"),
+                           ("What went wrong in the test log?", "test.log"),
+                           ("How do I run unit tests?", "README.md"),
+                           ("What's the queue in worker.ts:12?", "worker.ts")):
+            self.assertEqual(prompt.question(text)[0], file)
+        for text in ("Run my tests", "Why did the build fail? Read everything.",
+                     "Do not run tests", "How do I run the tests and publish them?",
+                     "Why did the build fail without logging?", "What's wrong with ../a.ts:14?",
+                     "What's wrong with private/a.ts:14?", "Where is a.ts:8193?",
+                     "What failed in a.ts:0?", "Does src/a.ts:15 call b.ts:1?"):
+            self.assertIsNone(prompt.question(text), text)
+
+    def test_failure_requires_evidence_and_withholds_risky_logs(self):
+        self.fixture()
+        event = self.event(prompt="Why did the build fail?")
+        log = self.root / "build.log"
+        with patch.object(prompt.local, "server", return_value=nullcontext(6543)) as server, \
+                patch.object(prompt.local, "pick", return_value=[1]):
+            for line in ("0 failed", "no errors", "WARNING: almost full", "ERROR: token = hidden",
+                         "[read23]\nERROR: old data"):
+                log.write_text("steady work\n" * 600 + line)
+                self.assertIsNone(prompt.lookup(event, self.binary))
+            server.assert_not_called()
+            log.write_text("steady work\n" * 600 + "fatal: failed to resolve link")
+            context = prompt.lookup(event, self.binary)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("fatal: failed to resolve link", context)
+            server.assert_called_once()
+
+    def test_pinned_line_and_neighbors_survive_a_bad_ranking(self):
+        self.fixture()
+        path = self.root / "worker.py"
+        rows = [f"item_{i} = 8\n" for i in range(1, 708)]
+        path.write_text("".join(rows))
+        with patch.object(prompt.local, "server", return_value=nullcontext(6543)), \
+                patch.object(prompt.local, "pick", return_value=[1]) as pick:
+            event = self.event(prompt="What causes a delay in worker.py:604?")
+            ctx = prompt.lookup(event, self.binary)["hookSpecificOutput"]["additionalContext"]
+            snippet = json.loads(ctx.split("\n", 1)[1])["excerpt"]
+            self.assertIn("".join(rows[601:606]), snippet)
+            self.assertIn(601, pick.call_args.args[-1])
+            self.assertLessEqual(len(snippet.encode()), 1200)
+            for anchor in (708, 1000):
+                with self.assertRaises(ValueError):
+                    prompt.lookup(self.event(prompt=f"What causes a delay in worker.py:{anchor}?"),
+                                  self.binary)
+            rows[603] = 'marker = "[tuh:"\n'
+            path.write_text("".join(rows))
+            with self.assertRaises(ValueError):
+                prompt.lookup(event, self.binary)
+            pick.assert_called_once()

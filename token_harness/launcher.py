@@ -14,6 +14,7 @@ from contextlib import ExitStack, contextmanager
 from importlib.resources import files
 from pathlib import Path
 
+from .desktop_entry import label_style
 from .installer import FOLDER, parse, profile, read, validate_skips
 
 HELP = """Usage: dobi-save codex [exec] [Codex client options] [prompt]
@@ -140,7 +141,8 @@ def launch(args):
         # Do not give the transport or native host the user's API environment.
         bridge = stack.enter_context(
             running(
-                [node, root / "bridge.cjs", host, json.dumps(skip)],
+                [node, root / "bridge.cjs", host, json.dumps(skip), "0",
+                 str(label_style(profile("codex")[0] / FOLDER))],
                 cwd=root,
                 env={"HOME": str(root), "PATH": os.defpath},
                 stdin=subprocess.PIPE,

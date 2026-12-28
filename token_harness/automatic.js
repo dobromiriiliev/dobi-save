@@ -175,12 +175,12 @@ function packWebLines(value) {
 
 // Runs in the Code Mode cell. No dynamic evaluation or access to host files.
 // Install before the original module executes, without replacing its promises.
-function automatic(g, skip, budget) {
+function automatic(g, skip, budget, style = 0) {
   const { tools, text, store, load } = g;
   if (typeof tools?.exec_command !== "function" ||
       [text, store, load].some(fn => typeof fn !== "function")) return;
   const original = tools.exec_command;
-  const show = createDisplay({text, store, load}, "automatic", {skip});
+  const show = createDisplay({text, store, load}, "automatic", {skip, style});
   let calls = 0, used = false, ready, webCalls = 0, page;
   let remaining = Math.min(budget * 4, 1024 * 1024) - 64;
   function charge(value) {
@@ -250,7 +250,7 @@ function automatic(g, skip, budget) {
     }
   } catch {} // Some hosts expose only a subset of tools.
   if (!("tuh" in g)) g.tuh = Object.freeze({
-    rawText, restoreWeb: restoreWebLines,
+    rawText, restoreWeb: restoreWebLines, canonical: show.canonical,
     search: show.search, evidence: show.evidence,
     recall: show.recall, view: show.view, rows: show.rows, slice: show.slice,
     source: show.source, sourceSlice: show.sourceSlice, clear: show.clear

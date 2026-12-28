@@ -296,6 +296,7 @@ def compact(value, *, defer_literals=False):
         return value
     if (
         TAG in value
+        or re.match(r"\[read ?\d+(?: dict ?\d+)?\]", value)
         or "\x00" in value
         or "\x1b" in value
         or "\r" in value
@@ -538,6 +539,21 @@ def history(client, path, current):
             yield distance, part, body
 
 
+def label_style():
+    # This hook is also distributed as a standalone script under python -I.
+    if os.environ.get("DOBI_SAVE_AUTO") == "0":
+        return 0
+    try:
+        path = Path(__file__).with_name("prompt-auto.json")
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
+            return 0
+        data = json.loads(path.read_bytes())
+        style = data.get("labels") if isinstance(data, dict) and data.get("version") == 1 else 0
+        return style if type(style) is int and style in (1, 2) else 0
+    except (OSError, ValueError, RecursionError):
+        return 0
+
+
 def replace_visible(value, prior):
     """Match complete rows against earlier displayed text, never across gaps."""
     rows = value.split("\n")
@@ -564,6 +580,7 @@ def replace_visible(value, prior):
     if not index:
         return value
     result = []
+    style = label_style()
     budget = 120000
     i = 0
     while i < len(rows):
@@ -584,7 +601,12 @@ def replace_visible(value, prior):
                 if n > best and size >= 160:
                     best = n
                     unit = "result" if back == 1 else "results"
-                    label = f"{TAG}same as {back} {unit} back, part {part} lines {j + 1}-{j + n}]"
+                    if style == 1:
+                        label = f"{TAG}back{back} part{part} L{j + 1}-{j + n}]"
+                    elif style == 2:
+                        label = f"{TAG}{back} back, part {part}, lines {j + 1}-{j + n}]"
+                    else:
+                        label = f"{TAG}same as {back} {unit} back, part {part} lines {j + 1}-{j + n}]"
         if best:
             result.append(label)
             i += best

@@ -622,7 +622,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         result.session_id != null || result.timed_out || result.interrupted ||
         command.includes("token-use-harness:raw") ||
         (command.match(/[\p{L}\p{N}_.+-]+/gu) || []).some(s => skips.has(s)) ||
-        raw.length < 200 || raw.length > 65536 || raw.includes(marker) || isCite.test(raw) ||
+        raw.length < 200 || raw.length > 65536 || raw.includes(marker) || /^\[read ?\d+(?: dict ?\d+)?\]/.test(raw) || isCite.test(raw) ||
         /\n(?:diff --git |@@ )/.test(raw)) return raw;
 
     // A clipped Code Mode display is already shorter than shell stdout.
@@ -691,6 +691,15 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (!view && raw.length < 512) return raw;
     reads.push({ id, raw, view, binary });
     store(key, { next: id + 1, reads, snapshot: snapshotId() });
+    // Only the outgoing header changes. Store the canonical body so all
+    // rows, slices, searches and old/new citations have the same offsets.
+    if (options.style === 1 || options.style === 2) {
+      const space = options.style === 1 ? "" : " ";
+      const head = "[read" + space + id;
+      const dict = view && /^\[tuh:dict (\d+)\] /.exec(view);
+      if (dict) return head + " dict" + space + dict[1] + "] " + view.slice(dict[0].length);
+      return head + "]\n" + (view || raw);
+    }
     return "[tuh:read " + id + "]\n" + (view || raw);
   }
 
@@ -711,6 +720,13 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (!read) throw new RangeError("Read unavailable or evicted");
     return read;
   }
+  // For consumers that also understand v0.20 headers. Only pass a known
+  // Dobi Save display here. This does not authenticate arbitrary text.
+  show.canonical = value => {
+    if (typeof value !== "string") throw new TypeError("Expected display text");
+    return value.replace(/^\[read( ?)([1-9]\d*)(?: dict\1([2-9]|1[0-6])\] |\]\n)/,
+      (_, space, id, n) => "[tuh:read " + id + "]\n" + (n ? "[tuh:dict " + n + "] " : ""));
+  };
   show.recall = id => find(id).raw;
   show.view = id => {
     const read = find(id);

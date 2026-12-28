@@ -1,11 +1,18 @@
 # Release history
 
+## [0.21.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.21.0)
+
+- Add [automatic lookups](docs/local.md#automatic-prompt-lookups) for a named line, project test instructions and specific build or test failures. Failure questions can read the working directory’s `build.log` or `test.log` before file-tool approval. Skip suspicious assignments and already shortened displays.
+- Let local Ollama test shorter result labels on fixed examples during setup. Preserve read IDs, references and original output. Opt out with `--no-calibration`.
+- Update the shared Bash filter, Codex adapter and prompt hook. Review all three changed Codex commands, including the pre-hook that depends on the shared filter.
+- [Replay 2,828 commands](docs/benchmark-v0.21.0.md) with 8,957 fewer displayed tokens than v0.20.0. All of the improvement came from the shorter labels. No recorded prompt triggered file selection.
+
 ## [0.20.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.20.0)
 
 - Expand [automatic lookups](docs/local.md#automatic-prompt-lookups) in Codex and Claude Code to accept more filename positions, punctuation, source languages and documentation. A narrow set of project setup questions can read the current directory’s `README.md` without a filename. Review the changed prompt hook before enabling it.
 - Exclude ambiguous code lines from both local ranking and chat excerpts. Preserve leading diagnostics and consider the continuation of a definition within the source budget.
 - Compare mixed [slice and phrase references](docs/display.md#local-phrase-definitions) in the Codex Code Mode display helper. Keep original tool output available to JavaScript.
-- [Replay 1,666 commands](docs/benchmark.md) with 16.69% fewer displayed tokens against the estimated baseline. The 1,068-token gain over v0.19.0 came entirely from Code Mode.
+- [Replay 1,666 commands](docs/benchmark-v0.20.0.md) with 16.69% fewer displayed tokens against the estimated baseline. The 1,068-token gain over v0.19.0 came entirely from Code Mode.
 
 ### Included from the v0.19.0 preview
 
@@ -19,7 +26,7 @@
 - Add [local Ollama selection](docs/local.md) with explicit omissions, required lines and a bounded list of source blocks. Run it on demand in either client.
 - Add `ollama setup`, `ollama status` and `ollama remove` for one or both user profiles. Use a single local model or automatic routing. Preview changes with `--dry-run`.
 - Use `chat codex` or `chat claude` for a temporary local model session. The default chat model is Qwen 4.
-- Save 3,806 displayed tokens (1.51%) over v0.17.0 in a [166-command replay](docs/benchmark.md). Separately, four local lookups returned 59.62% fewer tokens than the existing excerpt tool while retaining all four required lines.
+- Save 3,806 displayed tokens (1.51%) over v0.17.0 in a [166-command replay](docs/benchmark-v0.18.0.md). Separately, four local lookups returned 59.62% fewer tokens than the existing excerpt tool while retaining all four required lines.
 - Preserve existing hooks, raw mode, tool exclusions and session storage limits.
 
 ## [0.17.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.17.0)

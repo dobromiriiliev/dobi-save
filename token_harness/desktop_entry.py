@@ -52,11 +52,27 @@ def preferences(root):
     return names
 
 
+def label_style(folder):
+    """Pass only an integer to the isolated host, never model text or paths."""
+    if os.environ.get("DOBI_SAVE_AUTO") == "0":
+        return 0
+    try:
+        path = folder / "prompt-auto.json"
+        if folder.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
+            return 0
+        data = json.loads(path.read_bytes())
+        style = data.get("labels") if isinstance(data, dict) and data.get("version") == 1 else 0
+        return style if type(style) is int and style in (1, 2) else 0
+    except (ValueError, OSError, RecursionError):
+        return 0
+
+
 def connect(node, host, folder, skips):
     if not (os.access(host, os.X_OK) and Path(host).is_file()):
         raise ValueError("Missing Code Mode host")
     bridge = subprocess.Popen(
-        [node, folder / "bridge.cjs", host, json.dumps(skips), str(os.getpid())],
+        [node, folder / "bridge.cjs", host, json.dumps(skips), str(os.getpid()),
+         str(label_style(folder.parent))],
         env={"PATH": os.defpath, "HOME": "/var/empty"},
         cwd=folder,
         stdin=subprocess.DEVNULL,

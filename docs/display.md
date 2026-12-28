@@ -8,6 +8,12 @@ This optional function replaces a wrapper's final call to `text(result.output)`.
 
 Use this only for a sequence of related reads that the same session will actually display. Results must fit the remaining display budget. Bypass the helper for sensitive content, cross-user storage, exact citations and machine-readable output. Never send a command through a second time to retrieve a previous result.
 
+## Optional shorter headers in v0.21.0
+
+After [local calibration](local.md#shorter-result-labels-in-v0210), a display can start with `[read81]` or `[read81 dict3]`. A second supported style uses spaces before the numbers. The first number is the read ID and the second counts local phrase definitions. The first definition follows the combined header on the same line. A shell reference like `[tuh:back5 part2 L202-234]` points to lines 202–234 of part 2, five results back.
+
+For an adapter display, `tuh.canonical(value)` restores the standard read and dictionary headers. Use it only with known adapter displays. It does not validate arbitrary text. `tuh.view(id)` and `tuh.recall(id)` retain their existing behavior, including eviction limits.
+
 ## Use the helper
 
 Inspect the [source](../token_harness/display.js), or print the same file from the reviewed archive.
