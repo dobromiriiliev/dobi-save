@@ -11,11 +11,11 @@ function webIndex() {
   // Sample earlier rows at a fixed stride. A matching seed proposes a
   // location only. Compare the strings themselves in both directions.
   const exact = new Map(), index = new Map();
-  let budget = 262144;
+  let budget = 524288;
   return function shorten(content, number, section) {
     const key = section + content;
     if (exact.has(key)) return "[tuh:copy " + exact.get(key) + "]";
-    let best = null, tries = 96;
+    let best = null, tries = 160;
     for (let a = 0; a + 16 <= content.length && budget > 0 && tries > 0; a++) {
       const list = index.get(section + content.slice(a, a+16));
       if (!list) continue;
@@ -27,24 +27,24 @@ function webIndex() {
                content[x+size] === source[y+size]) ++size;
         if (/[\uDC00-\uDFFF]/.test(content[x])) { ++x; ++y; --size; }
         if (/[\uD800-\uDBFF]/.test(content[x+size-1])) --size;
-        if (size >= 96 && (!best || size > best.size)) best = {row, x, y, size};
+        if (size >= 60 && (!best || size > best.size)) best = {row, x, y, size};
       }
       // Skip seeds already covered by this candidate.
       if (best) a = Math.max(a, best.x + best.size - 16);
     }
     if (best) {
       const {row, x, y, size} = best;
-      if ((content.slice(x,x+size).match(/[\p{L}\p{N}]+/gu) || []).length >= 18) {
+      if ((content.slice(x,x+size).match(/[\p{L}\p{N}]+/gu) || []).length >= 12) {
         return content.slice(0,x) + "[tuh:copy " + row + "@" + (y+1) + "-" + (y+size) +
           "]" + content.slice(x+size);
       }
     }
     exact.set(key, number);
-    for (let b = 0; b + 16 <= content.length; b += 32) {
+    for (let b = 0; b + 16 <= content.length; b += 16) {
       const seed = section + content.slice(b,b+16);
       if (!index.has(seed)) index.set(seed, []);
       const list = index.get(seed);
-      if (list.length < 4) list.push({source:content, row:number, b});
+      if (list.length < 8) list.push({source:content, row:number, b});
     }
     return content;
   };
@@ -59,7 +59,7 @@ function expandWebCopy(content, section, sources) {
     return source.content;
   }
   const first = +m[2]-1, end = +m[3], text = source.content;
-  if (end - first < 96 || end > text.length || /[\uDC00-\uDFFF]/.test(text[first]) ||
+  if (end - first < 60 || end > text.length || /[\uDC00-\uDFFF]/.test(text[first]) ||
       /[\uD800-\uDBFF]/.test(text[end-1])) throw Error("Invalid web span");
   const result = content.slice(0,m.index) + text.slice(first,end) + content.slice(m.index+m[0].length);
   if (result.includes("[tuh:")) throw Error("Ambiguous web span");
@@ -89,9 +89,9 @@ function webCopies(rows, restore) {
       continue; // A reference is never a source, even after expansion.
     }
     // Leave URLs, source metadata, diagnostic rows and control text visible.
-    if (!eligible || content.length < 64 || webControls.test(content) || webProtected.test(content)) continue;
+    if (!eligible || content.length < 36 || webControls.test(content) || webProtected.test(content)) continue;
     // Long separators can be a single token. Require enough actual fields.
-    if ((content.match(/[\p{L}\p{N}]+/gu) || []).length < 10) continue;
+    if ((content.match(/[\p{L}\p{N}]+/gu) || []).length < 6) continue;
     if (restore) sources.set(i+1, {section, content});
     else rows[i] = label + shorten(content, i+1, section);
   }
@@ -99,8 +99,20 @@ function webCopies(rows, restore) {
   return rows;
 }
 
+// Short copies count original rows, excluding this legend. Use an explicit
+// opt-in so older results and literal [=...] text keep their old meaning.
+const copyLegend = "[tuh:copy =row]\n";
+const maxWebRange = 192;
 function restoreWebLines(value) {
   if (typeof value !== "string" || value.length > 65536) throw TypeError("Expected a web display");
+  if (value.startsWith(copyLegend)) {
+    value = value.slice(copyLegend.length);
+    const copies = (value.match(/\[=/g) || []).length;
+    if (value.includes("[tuh:copy") || copies < 4 || copies > 8192)
+      throw Error("Invalid web copy legend");
+    value = value.replace(/\[=/g, "[tuh:copy ");
+    if (value.length > 65536) throw Error("Oversized web result");
+  }
   const rows = value.split("\n"), out = [];
   if (rows.length > 16384) throw Error("Too many web rows");
   for (let i = 0; i < rows.length; i++) {
@@ -110,7 +122,7 @@ function restoreWebLines(value) {
       continue;
     }
     const m = /^\[tuh:web L(0|[1-9]\d{0,8})-(0|[1-9]\d{0,8})(@P\d{1,9})?\]$/.exec(rows[i]);
-    if (!m || +m[2] < +m[1] || +m[2] - +m[1] >= 96) throw Error("Invalid web range");
+    if (!m || +m[2] < +m[1] || +m[2] - +m[1] >= maxWebRange) throw Error("Invalid web range");
     const legacy = rows[i+1]?.startsWith("| ");
     for (let n = +m[1]; n <= +m[2]; ++n) {
       if (!rows[++i]?.startsWith(legacy ? "| " : " ")) throw Error("Incomplete web range");
@@ -139,9 +151,9 @@ function packWebLines(value) {
     }
     const first = +match[1], page = match[2] || "";
     let count = 0;
-    while (count < 96 && i + count < rows.length && first + count < 1e9 &&
+    while (count < maxWebRange && i + count < rows.length && first + count < 1e9 &&
            !webControls.test(rows[i+count]) && rows[i+count].startsWith("L" + (first+count) + page + ": ")) count++;
-    if (count < (page ? 6 : 10)) out.push(...rows.slice(i, i+count));
+    if (count < (page ? 3 : 5)) out.push(...rows.slice(i, i+count));
     else {
       out.push("[tuh:web L" + first + "-" + (first+count-1) + page + "]");
       for (let j = 0; j < count; ++j) {
@@ -152,7 +164,12 @@ function packWebLines(value) {
     }
     i += count;
   }
-  const result = out.join("\n");
+  let result = out.join("\n");
+  // Charge for the legend and never reinterpret a literal short marker.
+  if (result.length <= 65536 && !result.includes("[=") &&
+      (result.match(/\[tuh:copy /g) || []).length >= 4) {
+    result = copyLegend + result.replace(/\[tuh:copy /g, "[=");
+  }
   return result.length < value.length && restoreWebLines(result) === value ? result : value;
 }
 

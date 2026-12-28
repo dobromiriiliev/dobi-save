@@ -83,7 +83,7 @@ assert.ok(reads.reduce((n, r) => n + r.raw.length + (r.view || "").length, 0) <=
 function decodeRows(lines) {
   const defs = new Map(), patterns = new Map(), rows = lines.slice();
   for (let i = 0; i < lines.length; ++i) {
-    const label = /^\[tuh:literal (@[A-H]) = (.+)\]$/s.exec(lines[i]);
+    const label = /^\[tuh:literal ([@%][A-H]) = (.+)\]$/s.exec(lines[i]);
     const table = /^\[tuh:rows (\d+)\] (.*)$/s.exec(lines[i]);
     const pattern = /^\[tuh:template (~[A-P]) = (.*)\]$/s.exec(lines[i]);
     if (pattern) {
@@ -113,7 +113,7 @@ function decodeRows(lines) {
         assert.equal(values.length, 0);
       }
     } else if (defs.size && !lines[i].includes("[tuh:")) {
-      rows[i] = lines[i].replace(/@[A-H]/g, name => {
+      rows[i] = lines[i].replace(defs.has("%A") ? /%[A-H]/g : /@[A-H]/g, name => {
         assert(defs.has(name));
         return defs.get(name);
       });
@@ -198,8 +198,10 @@ const plain = Array.from({length:60}, (_, i) => "unique row #" + i + " β").join
 const combined = plain + "\n" + rows + "\n" + warn + "\n";
 hybrid(cmd, result(plain));
 hybrid(cmd, result(combined));
-assert.match(shown, /\[tuh:literal @A = /);
-assert.match(shown, /\[r1:/);
+assert.match(shown, /\[tuh:literal %A = /);
+// The repeated prefix in read 1 now earns a local definition.
+assert.match(shown, /\[\+r1:2-61\]/);
+assert.equal(hybrid.rows(1, 2, 61), plain);
 assert(shown.endsWith(warn + "\n"));
 assert.equal(expand(hybrid, shown), combined);
 assert.equal(hybrid.recall(2), combined);

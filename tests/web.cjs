@@ -77,9 +77,29 @@ async function render(value, {skip=[], budget=50000, variant=""}={}) {
   const range = intro + Array.from({length:12},(_,i) =>
     "L" + (100+i) + "@P1: " + (i === 2 ? "WARNING " + prose : prose)).join("\n");
   const packed = (await render(range)).out;
-  assert(packed.includes(" [tuh:copy 3]\n WARNING "+prose));
-  assert.equal((packed.match(/\[tuh:copy 3\]/g) || []).length,10);
+  assert(packed.startsWith("[tuh:copy =row]\n"));
+  assert(packed.includes(" [=3]\n WARNING "+prose));
+  assert.equal((packed.match(/\[=3\]/g) || []).length,10);
   assert.equal(restore(packed),range);
+  // Decode earlier long-form displays, even if they contain literal [= text.
+  const old = packed.split("\n").slice(1).join("\n").replaceAll("[=", "[tuh:copy ");
+  assert.equal(restore(old), range);
+  const conflict = range + "\n[=3]";
+  const longForm = (await render(conflict)).out;
+  assert(!longForm.includes("[tuh:copy =row]"));
+  assert(longForm.includes("[tuh:copy 3]"));
+  assert.equal(restore(longForm),conflict);
+  for (const malformed of [packed.replace("[=3]", "[=99]"), packed.replace("[=3]", "[=1]"),
+    packed.replace("[=3]", "[=bad]"), packed.replace("[=3]", "[tuh:copy 3]"),
+    "[tuh:copy =row]\n[=1]", "[tuh:copy =row]\n" + "[=".repeat(8200)]) {
+    assert.throws(() => restore(malformed));
+  }
+  // A substring shorter than the old 96-unit floor is still an exact copy.
+  const span = "one cold star rose above the bay as the sky began to change color";
+  const partial = [source,card,"🌒"+span+" 🌐",source,card,"🌟"+span+"!"].join("\n");
+  const small = (await render(partial)).out;
+  assert(small.includes("[tuh:copy 3@3-"));
+  assert.equal(restore(small),partial);
   const shifted = [source,card,"old✨"+prose+"😀",source,card,"new?"+prose+"😁"].join("\n");
   const clipped = (await render(shifted)).out;
   assert(clipped.endsWith("new?[tuh:copy 3@5-"+(4+prose.length)+"]😁"));
@@ -87,7 +107,7 @@ async function render(value, {skip=[], budget=50000, variant=""}={}) {
   // Count blank lines and source records. Keep page and snippet bodies separate.
   const both = range + "\n\n" + search;
   const all = (await render(both)).out;
-  assert(all.endsWith("[tuh:copy 18]\nAnother detail"));
+  assert(all.endsWith("[=18]\nAnother detail"));
   assert.equal(restore(all),both);
   const fail = [card,prose,"[tuh:copy 2]"].join("\n");
   for (const invalid of [fail+"\n[tuh:copy 3]",fail.replace("copy 2","copy 0"),
@@ -105,14 +125,21 @@ async function render(value, {skip=[], budget=50000, variant=""}={}) {
     assert.equal(restore((await render(raw)).out),raw);
   }
 
-  const tricky = intro + rows(100) + "\nL100: \x02pdf\n" + rows(16,101);
+  const tricky = intro + rows(200) + "\nL200: \x02pdf\n" + rows(16,201);
   const folded = (await render(tricky)).out;
-  assert(folded.includes("[tuh:web L0-95]"));
-  assert(folded.includes("\nL100: \x02pdf\n[tuh:web L101-116]"));
+  assert(folded.includes("[tuh:web L0-191]"));
+  assert(folded.includes("\nL200: \x02pdf\n[tuh:web L201-216]"));
   assert.equal(restore(folded),tricky);
+  // Small groups are profitable on pages with long labels.
+  const tiny = intro + rows(3,123456,"@P133") + "\n" + rows(5,100345);
+  const joined = (await render(tiny)).out;
+  assert(joined.includes("[tuh:web L123456-123458@P133]"));
+  assert(joined.includes("[tuh:web L100345-100349]"));
+  assert.equal(restore(joined), tiny);
+  assert.throws(() => restore("[tuh:web L1-193]\n" + " a\n".repeat(193) + "[/web]"));
   const badHeader = intro.replace("view0","search0");
-  for (const value of [badHeader+rows(30),intro+rows(9),intro+rows(5,3,"@P0"),
-    intro+rows(10,999999991),intro+rows(11,9).replace("L14:","L014:"),
+  for (const value of [badHeader+rows(30),intro+rows(4),intro+rows(2,3,"@P0"),
+    intro+rows(5,999999996),intro+rows(9,9).replace("L13:","L013:"),
     mixed+"\r",mixed+"\0",mixed+"[tuh:read 1]",mixed+"…10 tokens truncated…",
     mixed+"x".repeat(65536),mixed+"\n".repeat(8192),{text:mixed}]) {
     assert.equal((await render(value)).out,value);

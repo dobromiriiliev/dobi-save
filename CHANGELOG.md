@@ -1,10 +1,17 @@
 # Release history
 
+## [0.17.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.17.0)
+
+- Shorten repeated fields in [shell displays](docs/display.md#local-phrase-definitions) and compare layouts that preserve larger repeated blocks. Custom decoders should expand only the declared `%` or `@` aliases.
+- Combine more [web and PDF line ranges](docs/automatic.md#numbered-web-and-pdf-results) and reuse shorter passages in one response. The optional `[tuh:copy =row]` legend enables shorter references. The decoder still reads older formats.
+- Save 18,656 displayed tokens (0.47%) over v0.16.0 in a [2,764-command Codex replay](docs/benchmark.md). Shell results contributed 10,736 tokens and web results contributed 7,920.
+- Keep the Python hooks, Claude Code behavior, exclusions, raw mode and session storage limits unchanged.
+
 ## [0.16.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.16.0)
 
 - Reuse complete rows and exact passages within one [web response](docs/automatic.md#numbered-web-and-pdf-results) and delimit quoted ranges once. `tuh.restoreWeb` accepts the previous leading-bar format. Custom decoders need to handle the new ranges and copy markers. No web text goes into the session store.
 - Improve matching of [short dense rows, shifted text and mixed identifiers](docs/display.md). Keep the same session storage limits, Python hooks, Claude Code behavior, exclusions and raw controls.
-- Save 39,805 displayed tokens (1.04%) over v0.15.0 across all tools on a [2,537-command Codex replay](docs/benchmark.md). The subset of results with commands saved 7,276 tokens (0.29%).
+- Save 39,805 displayed tokens (1.04%) over v0.15.0 across all tools on a [2,537-command Codex replay](docs/benchmark-v0.16.0.md). The subset of results with commands saved 7,276 tokens (0.29%).
 
 ## [0.15.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.15.0)
 

@@ -23,27 +23,27 @@ function createDisplay({ load, store, text }, scope, options = {}) {
 
   // Factor repeated phrases only after cross-read matching. A definition
   // belongs to this display alone. It never covers a warning or a reference.
-  function factor(body, raw, narrow = false) {
+  function factor(body, raw, narrow = false, reserved = null) {
     if (body.length < 512 || alias.test(raw) || raw.includes("@P/")) return body;
     const rows = body.split("\n");
-    const keep = rows.map(protectedRow);
+    const keep = rows.map((row, i) => reserved?.has(i) || protectedRow(row));
     const windows = [];
-    const width = narrow ? 64 : 768;
-    // Include path fields and word starts inside dotted or delimited names.
-    // Include case changes and boundaries between letters and digits.
-    // Bound extra starts separately so deep paths can't monopolize discovery.
-    const boundary = /(?:(?<=[|/\\])(?=\S)|(?<=[._>+\]\-])(?=\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\d)(?=\p{L})|(?<=\p{L})(?=\d))/gu;
+    const width = narrow ? 64 : 256;
+    // Try the separator itself as well as the field after it. This catches
+    // recurring syntax around a changing value in code or a structured log.
+    // Bound extra starts separately so dense rows cannot starve later rows.
+    const boundary = /(?:(?<=[|/\\])(?=\S)|(?=\s\S)|(?=[,:;{}()\[\]"'])|(?<=[\x60*%#&!?~<>^$@])(?=\S)|(?<=[._>+\]\-])(?=\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\d)(?=\p{L})|(?<=\p{L})(?=\d))/gu;
     let fields = 4096;
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
       if (keep[i]) continue;
       for (const {index} of line.matchAll(/(?:^|(?<=[\s:=({\["',;]))(?=\S)/g)) {
-        if (line.length - index < 9 || windows.length === 8192) break;
+        if (line.length - index < 7 || windows.length === 8192) break;
         windows.push(line.slice(index, index + width));
       }
       if (fields) {
         for (const {index} of line.matchAll(boundary)) {
-          if (line.length - index < 9 || windows.length === 8192) break;
+          if (line.length - index < 7 || windows.length === 8192) break;
           windows.push(line.slice(index, index + width));
           if (--fields === 0) break;
         }
@@ -64,21 +64,26 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         first = entry.first;
         let key = a.slice(0,entry.n);
         if (entry.trim) key = key.replace(/[\p{L}\p{N}_]+$/u, "");
+        // A shared prefix may end midway through a numeric field. Keep
+        // its sign and digits together, including leading zeroes.
+        if (/\d/.test(a[entry.n])) key = key.replace(/[-+]?[.\d]*$/, "");
         key = key.trimEnd();
-        if (key.length < 9 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
+        if (key.length < 7 || /[\uD800-\uDBFF]$/.test(key) || alert.test(key)) continue;
         votes.set(key, Math.max(votes.get(key) || 0, i - first));
       }
-      if (n >= 9 && (!stack.length || stack[stack.length-1].n < n)) {
-        stack.push({n, first, trim: n === width || a !== b});
+      if (n >= 7 && (!stack.length || stack[stack.length-1].n < n)) {
+        // Try a literal prefix on the wide pass and whole words on the
+        // narrow pass. Never clip a candidate at an arbitrary window edge.
+        stack.push({n, first, trim: (narrow && a !== b) || n === width});
       }
     }
 
     const label = (name, key) => "[tuh:literal " + name + " = " + key + "]\n";
     const choices = [];
-    const aliasCost = pieces("@A") + 1, headerCost = pieces(label("@A", ""));
+    const aliasCost = pieces("@A"), headerCost = pieces(label("@A", ""));
     for (const [key, count] of votes) {
-      // Reserve one extra piece per alias for splitting a boundary word.
-      const cost = pieces(key);
+      // Adjacent punctuation often shares a token. Discount it in pairs.
+      const cost = pieces(key) - (key.match(/[^\s\p{L}\p{N}]{2}/gu) || []).length;
       const perCopy = cost - aliasCost;
       const overhead = cost + headerCost;
       const net = perCopy * count - overhead;
@@ -87,7 +92,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         choices.push({key, perCopy, overhead, gain: narrow ? units : 4 * net + units});
       }
     }
-    const top = choices.sort((a,b) => b.gain - a.gain).slice(0,160);
+    const top = choices.sort((a,b) => b.gain - a.gain).slice(0,256);
     const defs = new Map();
     let header = "";
     for (const {key, perCopy, overhead} of top) {
@@ -117,7 +122,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const result = header + out;
     // Long candidates can crowd out a shorter, more frequent phrase.
     if (!narrow) {
-      return prefer(result, factor(body, raw, true));
+      return prefer(result, factor(body, raw, true, reserved));
     }
     return result;
   }
@@ -198,6 +203,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Restore only self-contained literals. Keep one slot per displayed row
   // and leave all control lines in place so no match can traverse a reference.
   function literalRows(rows) {
+    // Old views may contain literal percent escapes alongside @ definitions.
+    // Only the prefix actually declared in this read denotes an alias.
+    let localAlias;
     const defs = new Map(), patterns = new Map(), expanded = new Set();
     // Do not amplify a malformed entry supplied by the backing store.
     let remaining = 65536;
@@ -218,11 +226,15 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     }
     for (let i = 0; i < rows.length; ++i) {
       const line = rows[i];
-      const label = /^\[tuh:literal (@[A-H]) = (.+)\]$/s.exec(line);
+      const label = /^\[tuh:literal ([@%][A-H]) = (.+)\]$/s.exec(line);
       const count = table.exec(line);
       const spec = /^\[tuh:template (~[A-P]) = (.+)\]$/s.exec(line);
-      if (label) defs.set(label[1], label[2]);
-      else if (count) {
+      if (label) {
+        const name = label[1];
+        if (!localAlias) localAlias = name[0] === "%" ? /%[A-H]/g : /@[A-H]/g;
+        if (!name.match(localAlias) || defs.has(name)) throw Error("Invalid literal");
+        defs.set(name, label[2]);
+      } else if (count) {
         const size = Number(count[1]);
         const pattern = columns(line.slice(count[0].length));
         if (size < 3 || size > 96 || i + size >= rows.length) throw Error("Invalid row count");
@@ -234,14 +246,16 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         patterns.set(spec[1], columns(spec[2]));
       } else if (patterns.size && template.test(line)) {
         fill(i, patterns.get(line.slice(0,2)), line.slice(2));
-      } else if (defs.size && alias.test(line) && !line.includes(marker)) {
-        rows[i] = line.replace(/@[A-H]/g, name => {
+      } else if (defs.size && !line.includes(marker)) {
+        let used = false;
+        rows[i] = line.replace(localAlias, name => {
+          used = true;
           const value = defs.get(name);
           if (!value) throw Error("Missing literal");
           debit(value.length);
           return value;
         });
-        expanded.add(i);
+        if (used) expanded.add(i);
       }
     }
     return expanded;
@@ -467,9 +481,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     return false;
   }
 
-  // Balance punctuation and word count with the length of the text.
+  // Balance length with an estimate of token count. Most of the first
+  // five % aliases fit in one piece. Layout still uses @ until finalized.
   function prefer(a, b) {
-    const cost = value => 4 * pieces(value) + value.length;
+    const cost = value => 4 * (pieces(value) - (value.match(/[^\s\p{L}\p{N}]{2}|@[A-E]/gu) || []).length) + value.length;
     return cost(a) <= cost(b) ? a : b;
   }
 
@@ -499,7 +514,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const rows = group.map(r => r.values.filter((v,j) => !fixed[j]).join("|"));
       const old = group.map(r => lines[r.i]).join("\n"), packed = rows.join("\n~A");
       const gain = pieces(old) - pieces(packed) - pieces(pattern) - 12;
-      if (gain >= 6 && old.length > packed.length + pattern.length + 40) {
+      if (gain >= 7 && old.length > packed.length + pattern.length + 40) {
         choices.push({pattern, rows, group, gain});
       }
     }
@@ -520,13 +535,36 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     return packed.length === plain.length ? out : prefer(out, abbreviate(plain));
   }
 
+  // A short dictionary entry can prevent [here:...] from citing a much
+  // larger repeated block. Mark both occurrences of exact adjacent pairs
+  // and try leaving them literal. Keep offsets local to each candidate.
+  function repeatedPairs(source) {
+    const rows = source.split("\n"), first = new Map(), reserved = new Set();
+    for (let i = 1; i < rows.length; i++) {
+      if (protectedRow(rows[i-1]) || protectedRow(rows[i])) continue;
+      const key = rows[i-1] + "\n" + rows[i];
+      if (key.length < 12) continue;
+      const j = first.get(key);
+      if (j === undefined) first.set(key, i);
+      else if (i - j >= 2) {
+        reserved.add(j-1).add(j).add(i-1).add(i);
+      }
+    }
+    return reserved;
+  }
+
   // The order of substitutions matters. Evaluate each candidate with
   // its own row offsets and charge definition headers before selecting.
   function layout(body, raw) {
     function bestLocal(source) {
       const factored = factor(source, raw);
       const result = localLayout(factored);
-      return factored === source ? result : prefer(result, localLayout(source));
+      if (factored === source) return result;
+      const best = prefer(result, localLayout(source));
+      const pairs = repeatedPairs(source);
+      if (pairs.size < 4) return best;
+      const partial = factor(source, raw, false, pairs);
+      return partial === source || partial === factored ? best : prefer(best, localLayout(partial));
     }
     const normal = bestLocal(body);
     const scattered = scatter(body, raw);
@@ -585,6 +623,11 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
       shorter = best(packed);
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
+    }
+    // Switch alphabet only after checking the original, including lines
+    // outside the dictionary. %A through %H may be literal URL escapes.
+    if (!binary && shorter.includes("[tuh:literal @") && !/%[A-H]/.test(raw)) {
+      shorter = shorter.replace(/@([A-H])/g, "%$1");
     }
     const view = shorter.length + 24 < raw.length &&
       (binary || pieces(shorter) + 8 < pieces(raw)) ? shorter : null;
