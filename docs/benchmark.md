@@ -1,59 +1,67 @@
-# Dobi Save v0.17.0 on 2,764 Codex commands
+# Dobi Save v0.18.0 benchmarks
 
-[Home](../README.md) · [Previous replay](benchmark-v0.16.0.md) · [Shell matching](display.md) · [Web restoration](automatic.md#numbered-web-and-pdf-results)
+[Home](../README.md) · [Previous replay](benchmark-v0.17.0.md) · [Ollama guide](local.md) · [How to compare runs](format.md)
 
-**Dobi Save v0.17.0 saved 1,031,938 displayed tokens (20.71%) on top of an existing excerpt filter.** Of that total, **18,656 tokens** came from upgrading v0.16.0 to v0.17.0, a **0.47%** reduction across the same 3,931 tool results. Shell output contributed 10,736 of those tokens and web and PDF results contributed 7,920.
+Two experiments measure different stages of the workflow. The first replays displayed results from real sessions. The second asks local models to select source lines for four specific questions. Both count displayed text with `o200k_base`. Neither measures provider billing, cache effects or total inference. Their percentages cannot be combined.
 
-| Configuration | Displayed tokens | Saved vs baseline | Reduction |
+## Replay of 166 commands
+
+The fixed ten-minute sample after a client restart covers six Codex sessions and one Claude Code session. It contains 214 results. A tool result can contain several commands or none. Unchanged outputs, failures, status text, display markers and non-shell tools stay in the denominator. The existing excerpt tool was Dobi Token Lens. No Ollama calls contributed to this comparison.
+
+| Client | Commands | Results | Neither tool, estimated | Lens only, estimated | v0.17.0 + Lens, recorded | v0.18.0 + Lens, replay |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex | 163 | 199 | 300,056 | 298,730 | 249,231 | 245,425 |
+| Claude Code | 3 | 15 | 2,825 | 2,825 | 2,717 | 2,717 |
+| **Total** | **166** | **214** | **302,881** | **301,555** | **251,948** | **248,142** |
+
+- Against neither tool, the combination saved **54,739 displayed tokens (18.07%)**. Codex saved 54,631 (18.21%) and Claude Code saved 108 (3.82%).
+- Against Lens alone, v0.18.0 saved **53,413 tokens (17.71%)**. Four verified Lens adjustments accounted for 1,326 tokens. Ten other Lens invocations got no extra credit.
+- Against recorded v0.17.0, the upgrade saved **3,806 tokens (1.51%)**. All of that gain came from Codex. Five Codex sessions improved and one tied. The Claude Code hook was unchanged. Three Bash calls are too few to characterize a typical Claude Code session.
+
+### Where the change helped
+
+The [display adapter](display.md#local-phrase-definitions) now shares a short header across repeated phrases, preserves common indentation and can define up to sixteen aliases. Across all results, 94 improved by a combined 3,956 tokens, 108 tied and 12 grew by a combined 150 tokens. The largest regression was 58 tokens.
+
+| Highlight | Before | After | Reduction |
 | --- | ---: | ---: | ---: |
-| Neither tool, estimated | 5,453,026 | — | — |
-| Recorded with a separate excerpt filter | 4,983,786 | 469,240 | 8.61% |
-| v0.16.0 + filter, replay | 3,970,504 | 1,482,522 | 27.19% |
-| **v0.17.0 + filter, replay** | **3,951,848** | **1,501,178** | **27.53%** |
+| Largest relative improvement for one result vs neither tool | 3,278 | 768 | 76.57% |
+| Largest relative improvement for one result vs v0.17.0 | 860 | 643 | 25.23% |
+| Best complete session vs neither tool | 83,404 | 60,144 | 27.89% |
 
-The two tools together saved **34.90%** on the 2,599 results containing commands. Across all tools, 30 of 32 Codex sessions improved over v0.16.0 and two tied. Clearing history at each context compaction reduced the combined saving from 27.53% to **16.64%**.
+The first row already used 771 tokens on v0.17.0. Only three additional tokens came from the upgrade.
 
-This offline replay used a development sample with no qualifying Claude Code sessions. The estimates cover displayed text. Billing, total model usage and task quality require separate measurement.
+### Method and limitations
 
-## Separating command results from web results
+The native Code Mode host replayed inert result strings without reissuing historical commands or web requests. The v0.17.0 package reproduced all 131 marked displays. One shared setup read, excluded from totals, allowed two overlapping histories to be tested independently. Both versions passed original-text recall and independent decoding for all 132 replay inputs. The host resolved 820 earlier-read citations for v0.17.0 and 817 for v0.18.0. All three Claude Code Bash calls were rechecked.
 
-The 2,764 commands appeared in 2,599 tool results. The other 1,332 results included 108 complete web displays. The first row below includes the second row and surrounding text. Web results appear separately.
+The baseline preserves native clipping in 26 marked displays. It assumes the same agent decisions, output limits and sequence of tools. The sample guided tuning. Only aggregate results are public because the original sessions contain private material. For an independent comparison, run [paired trials](../README.md#measure-token-use-offline) with your own tasks and success checks.
 
-| Scope | Starting tokens | v0.16.0 | v0.17.0 | Upgrade saved | Upgrade rate |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| All 2,599 results containing commands, vs neither tool | 4,048,753 | 2,646,389 | 2,635,653 | 10,736 | 0.41% |
-| 1,439 eligible shell displays, vs recorded text | 2,110,836 | 1,177,712 | 1,166,976 | 10,736 | 0.91% |
-| 108 complete web displays, vs recorded text | 723,197 | 643,039 | 635,119 | 7,920 | 1.23% |
+## Four focused source questions
 
-The estimated baseline adds back 469,240 tokens verified across 644 matched excerpt reads in 418 results. Both replays kept the filter active and gave no credit for unmatched reads. The baseline holds the agent's choices fixed. Running the same tasks again could produce different choices.
+The selector read one original source file per question. Both existing Lens entry points were evaluated separately on the same files. They gave equal token counts. The automatic selector used a 4,096-byte output budget, including markers. Each method retained the required source line in all four cases.
 
-## Where the upgrade helped
+| File | Model | Full file | Token Lens | Local excerpt | Elapsed |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `budget.py` | Granite 3.3 8B | 2,329 | 948 | 192 | 2.53 s |
+| `code_mode.py` | Granite 3.3 8B | 3,674 | 354 | 266 | 2.42 s |
+| `local.py` | Qwen 4 | 2,843 | 1,096 | 391 | 2.21 s |
+| `retrieve.py` | Qwen 4 | 1,753 | 980 | 515 | 2.21 s |
+| **Total** | | **10,599** | **3,378** | **1,364** | **9.37 s** |
 
-**Shell output.** Repeated fields often begin at punctuation, inside a mixed identifier or beside a changing number. v0.17.0 tries more starting positions and shorter aliases. It also compares layouts that leave repeated blocks available for a single reference. Local phrase definitions rose from 1,215 to 1,734. The largest upgrade on a complete result saved **574 tokens (37.15%)**, taking it from 1,545 to 971. Across eligible shell displays, v0.17.0 saved 44.71% relative to recorded text.
+The excerpt saved **2,014 tokens (59.62%)** against Token Lens and **9,235 (87.13%)** against full reads. This development sample was used for model selection. It tests retrieval of known lines, not correctness of a complete answer. The time includes temporary server startup and shutdown on one Apple silicon machine with 128 GiB of memory. Times and selections vary with model revision, hardware and cache state.
 
-**Web and PDF output.** Grouping more short runs of labels and extending the maximum range let the adapter cover 14,858 labels in 636 ranges, up from 14,002 in 459. It reused 348 whole rows and 524 partial passages, up from 218 and 329. A short reference format shares a single legend across four or more copies. The best complete web result fell from 7,368 to 6,796 tokens on upgrade. Web content stays within its own response.
+The original instruction block added 83 tokens when loaded. Counting that block once for each of four separate sessions plus representative command strings reduced the estimated advantage over Lens to 47.61% for Codex and 47.73% for Claude Code. The public installer writes machine-specific paths, so instruction cost varies. Sessions without relevant lookups can still pay that cost.
 
-**What stayed unchanged.** Of the 3,970,504 tokens left by v0.16.0, 2,149,753 were outside the eligible display bodies. These included 1,128,159 tokens from 619 single-command results excluded to avoid duplicating the existing filter. Failed commands, ambiguous matches and surrounding status text received no extra credit.
+### Reproduce the lookup test
 
-## Tradeoffs
+The [four questions, targets and original measurements](benchmarks/v0.18.0-lookups.csv) refer to files at [revision 1f1dd8f](https://github.com/dobromiriiliev/dobi-save/tree/1f1dd8f/token_harness). Use a full Git clone with that revision available. Install the [automatic lookup models](../README.md#automatic-model-selection). The script does not require hooks, user guidance, Token Lens or private session data.
 
-Compared with v0.16.0, 537 results shrank by a total of 20,396 tokens, 3,213 tied and 181 grew by 1,740 tokens. The largest increase was 194 tokens. The formatter estimates token cost locally, so an individual result can cost more under the evaluation tokenizer.
+```sh
+python3 scripts/check_lookups.py
+```
 
-Across two in-memory passes per version over all 1,439 shell displays, the helper averaged 18.67 ms per display for v0.16.0 and 21.36 ms for v0.17.0. The second pair ran in reverse order. The extra 2.69 ms excludes command execution, web formatting, storage I/O and model time.
+This prints byte counts and checks the selected model and required line. To count tokens, install the optional `tiktoken` package in a separate environment and run `python3 scripts/check_lookups.py --tokens`. Add `--app /path/to/dobi-save.pyz` to test a downloaded build. The script reads the fixed source revision with Git, counts a full read for a miss and exits nonzero if a target fails. The Lens column is a recorded control.
 
-## Dependence on earlier text
+### Additional checks
 
-| Full sample scenario | v0.16.0 + filter | v0.17.0 + filter | Upgrade saved | Combined reduction |
-| --- | ---: | ---: | ---: | ---: |
-| Keep bounded history | 3,970,504 | 3,951,848 | 18,656 | 27.53% |
-| Clear history at all 34 compactions | 4,565,721 | 4,545,481 | 20,240 | 16.64% |
-| Reopen every reference across compactions | 4,689,531 | 4,668,469 | 21,062 | 14.39% |
-| Strict shell matches only | 4,146,341 | 4,136,264 | 10,077 | 24.15% |
-
-The main replay retains up to 384 reads and 3,145,728 UTF-16 units per session and assumes no additional retrieval. In v0.17.0, 6,578 of 10,509 references crossed compactions in 931 results. Reopening those references once per occurrence would add 716,621 tokens, excluding request overhead. The corresponding cost in v0.16.0 was 719,027. The strict test permits only 1,312 exact, unclipped single shell displays and leaves web output unchanged. Each scenario stands alone.
-
-## Verification
-
-The native Codex Code Mode host received inert recorded strings through local stubs. No historical commands, JavaScript or searches ran. The replay used 1,404 exact shell matches and 35 reproducibly clipped outputs. The host recovered every changed shell display (1,288 in each version) and web display (101 in v0.16.0 and 102 in v0.17.0). An independent decoder verified text, source metadata and references. Recovery of a clipped result covers only what reached the adapter.
-
-All 3,931 rows matched the prior v0.16.0 run on this same sample. The [earlier published benchmark](benchmark-v0.16.0.md) covered 2,537 commands. This comparison replays both versions on the larger sample. Counts use `o200k_base` on displayed text, including headers, definitions and references. Exact recovery does not establish how a model uses a reference or how often it needs another read.
+In a separate synthetic log test DeepSeek R1 8B selected 810 of 3,438 displayed tokens and preserved the retry destination. As a primary Codex agent, that model gave an incorrect destination. Qwen 4 answered correctly and is the default chat model. In a restricted Codex shell the lookup used the labeled text fallback. Claude Code ran a Qwen chat and a DeepSeek lookup with an explicitly permitted command. The two post-hooks and five native Code Mode host sessions left the five marked excerpts untouched.

@@ -11,10 +11,10 @@ Use a current local Codex or Claude Code client with command hooks enabled and P
 **With uv and Git**, this command installs both integrations from the tagged source.
 
 ```sh
-uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.17.0 dobi-save install
+uvx --from git+https://github.com/dobromiriiliev/dobi-save@v0.18.0 dobi-save install
 ```
 
-**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.17.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.17.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
+**With just Python**, download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.18.0/dobi-save.pyz) from [the release](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.18.0). Open a terminal in that folder. Windows users with the Python launcher can replace `python3` with `py -3`.
 
 ```sh
 python3 dobi-save.pyz install --dry-run
@@ -39,6 +39,18 @@ python3 dobi-save.pyz status
 | Remove one client | `uninstall codex` or `uninstall claude` |
 | Remove the optional desktop override and login item | `desktop uninstall` |
 | Remove both hook installations | `uninstall` |
+
+## Optional Ollama setup
+
+The ordinary hook installer never starts a model. To configure single-file selection alongside it, [install Ollama](https://ollama.com/download) and choose one locally available tag. Replace the example tag if needed.
+
+```sh
+ollama pull granite3.3:8b
+python3 dobi-save.pyz ollama setup both --model granite3.3:8b
+python3 dobi-save.pyz ollama status both
+```
+
+Use `codex` or `claude` to target one client. Remove the lookup integration with `python3 dobi-save.pyz ollama remove both`. Hook uninstall and desktop uninstall are separate. [Model routing, local chat and troubleshooting](local.md)
 
 ## Automatic session reuse
 

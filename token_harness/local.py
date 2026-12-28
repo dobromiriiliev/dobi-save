@@ -93,11 +93,15 @@ def server(port, start, *, context=None):
                 proc.wait()
 
 
-def local_info(port, model):
-    if (not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)?(?::[a-zA-Z0-9_.-]+)?", model)
+def model_tag(model):
+    if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?(?::[a-zA-Z0-9_.-]+)?", model)
             or "cloud" in model.lower()):
         raise ValueError("choose an installed local model")
-    model = model if ":" in model else model + ":latest"
+    return model if ":" in model else model + ":latest"
+
+
+def local_info(port, model):
+    model = model_tag(model)
     # Verify the local weights before sending any user text. Remote entries
     # can appear in the local inventory, including under custom aliases.
     info = request(port, "show", {"model": model}, timeout=10)
@@ -304,7 +308,7 @@ def run(args):
         with path.open("rb") as source:
             value = source.read(MAX_INPUT + 1).decode("utf-8")
 
-    model = args.model or (client_model(args.file, args.query) if args.auto else DEFAULT_MODEL)
+    model = args.model or getattr(args, "route", None) or (client_model(args.file, args.query) if args.auto else DEFAULT_MODEL)
 
     def rank(query, blocks):
         with server(args.port, args.start or args.auto) as port:
@@ -332,3 +336,18 @@ def add_commands(commands):
     group.add_argument("--auto", action="store_true",
                        help="choose one installed model and start temporary local Ollama for one file")
     cli.set_defaults(handler=run)
+
+if __name__ == "__main__":
+    # The managed helper is copied into each selected client profile. Only
+    # the guarded one-file path is available, even without the zip application.
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file")
+    parser.add_argument("-q", "--query", required=True)
+    parser.add_argument("--model", dest="route", type=model_tag)
+    parser.set_defaults(auto=True, start=False, port=11434, model=None, keep=[], limit_bytes=4096)
+    try:
+        sys.exit(run(parser.parse_args()))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))

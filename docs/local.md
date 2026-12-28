@@ -2,6 +2,46 @@
 
 Use `local` when a particular question matters more than reading the entire file. This optional command works from the shell in Codex or Claude Code. It prints original excerpts, line counts and explicit gaps. The automatic hooks never call a model. Keep the original file available for follow-up.
 
+## Configure the client instructions
+
+Start with [Ollama](https://ollama.com/download) and an installed local model. Use `ollama list` to see existing models. Run the app or `ollama serve` for [model downloads](https://docs.ollama.com/cli). Setup and automatic lookups start and stop their own local server. The examples use the tagged zip application.
+
+```sh
+ollama pull granite3.3:8b
+python3 dobi-save.pyz ollama setup both --model granite3.3:8b --dry-run
+python3 dobi-save.pyz ollama setup both --model granite3.3:8b
+python3 dobi-save.pyz ollama status both
+```
+
+Use `codex`, `claude` or `both` with each operation. Omit `--model` during setup to use the three tags in the routing table below. Repeating setup with a different model updates the existing instruction. The choice applies to the managed helper. Direct `local` and `chat` calls have independent model options.
+
+The [installer](../token_harness/ollama_setup.py) checks model metadata before writing to either profile. A dry run previews paths without starting Ollama. Setup uses `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set, with the standard user profile directories as defaults.
+
+| Target | Managed instruction | Files under the profile |
+| --- | --- | --- |
+| Codex | `AGENTS.md`, or a nonempty `AGENTS.override.md` | `token-use-harness/local.py` and `token-use-harness/ollama.json` |
+| Claude Code | `CLAUDE.md` | `token-use-harness/local.py` and `token-use-harness/ollama.json` |
+
+The helper is a standalone copy of the selector. Keep the installed Python interpreter and Ollama available. It needs neither a checkout nor the downloaded archive at runtime. Start a new session after setup. The hooks and lookup rules are separate, so either can be installed first. Existing hook trust, exclusions and chat providers stay in place.
+
+### Change or remove lookup instructions
+
+```sh
+python3 dobi-save.pyz ollama setup codex --model qwen4:latest
+python3 dobi-save.pyz ollama remove claude --dry-run
+python3 dobi-save.pyz ollama remove claude
+python3 dobi-save.pyz ollama remove both
+```
+
+Choose the appropriate line. Removal leaves model weights, ordinary hooks and other instructions alone. After an upgrade run setup again with your chosen model. If you wrote an earlier `dobi-save-local` block manually, review it and choose whether to keep it or remove only that block before managed setup. Setup refuses to overwrite an unmanaged block or edited helper.
+
+### Troubleshooting
+
+- **No local weights.** Check the exact tag with `ollama list`. Use an installed GGUF or native MLX build. A cloud alias is rejected. A missing model stops setup before writing files.
+- **No excerpt header.** Small files pass through. Verify the chosen client with `ollama status codex` or `ollama status claude`, start a new session and check that the client permits the command.
+- **Ollama blocked.** When startup is denied, the managed helper can show the strongest matching text block with a visible label. An entirely blocked command still needs client approval. Do not disable your sandbox to force a lookup.
+- **Slow or memory-constrained machine.** Configure one smaller model with `--model`. Running the full chat client and a local lookup at once can load two models. Leave local chat off if you only want evidence selection.
+
 ## One question about a file
 
 With the `dobi-save` executable on your path, try
@@ -18,11 +58,11 @@ From a checkout, replace `dobi-save` with `python3 -m token_harness`. With the z
 | Question includes how, why, compare, trace, interaction, workflow or lifecycle | `qwen4:latest` |
 | Other focused source questions | `granite3.3:8b` |
 
-For instruction-based selection, put this rule once in your Codex `AGENTS.md` or Claude Code `CLAUDE.md`, adjusting the executable path as needed.
+For manual integration only, skip managed setup and put this rule once in your Codex `AGENTS.md` or Claude Code `CLAUDE.md`, adjusting the executable path as needed.
 
 > For one focused question about a single large, non-sensitive source file or plain log, use `dobi-save local 'FILE' --auto -q 'QUESTION'` once. Keep exact searches and directories on your existing search tool. Never re-filter excerpts or use this for transcripts, secrets, edits or full reviews.
 
-The assistant decides when to follow the rule. Keep ordinary tool permissions in place. If the shell denies Ollama startup with a permission error, automatic routing can return the strongest matching six-line block plus protected lines. The header says `via text match, Ollama blocked`. No fallback runs for an explicit model, a missing match or invalid model output. If the shell blocks the entire command, the client must handle that refusal.
+The assistant decides when to follow the rule. Keep ordinary tool permissions in place. If the shell denies Ollama startup with a permission error, automatic routing can return the strongest matching six-line block plus protected lines. The header says `via text match, Ollama blocked`. No fallback runs for a direct `local --model` override, a missing match or invalid model output. If the shell blocks the entire command, the client must handle that refusal.
 
 Automatic mode requires a direct regular file. It rejects stdin, symlinks, common credential paths, session formats, existing display markers and some credential patterns in the input or question. These checks cannot identify every secret. Use only files approved for the calling client. A hosted client can see the question and selected lines. The model's generated text never replaces the evidence.
 

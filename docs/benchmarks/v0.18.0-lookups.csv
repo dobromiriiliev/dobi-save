@@ -1,0 +1,5 @@
+file,question,required_line,model,full_tokens,lens_tokens,excerpt_tokens,retained,seconds
+budget.py,Which condition checks that the holdout has the same groups as the main run and disjoint cases?,if groups.keys() != checks.keys() or cases & check_cases:,granite3.3:8b,2329,948,192,True,2.53
+code_mode.py,Where does eligible check the command type and enforce the maximum command length?,"if not isinstance(command, str) or len(command) > 8192:",granite3.3:8b,3674,354,266,True,2.42
+local.py,"In the Ollama request handler, how many bytes does resp.read fetch to detect an oversized response?",raw = resp.read(2**21 + 1),qwen4:latest,2843,1096,391,True,2.21
+retrieve.py,How does bounds set the end line for an ast.Match node using the first case pattern?,"end = max(start, node.cases[0].pattern.lineno - 1)",qwen4:latest,1753,980,515,True,2.21

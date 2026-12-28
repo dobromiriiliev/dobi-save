@@ -1,16 +1,19 @@
 # Release history
 
-## 0.18.0 (unreleased)
+## [0.18.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.18.0)
 
 - Share [phrase definitions](docs/display.md#local-phrase-definitions) across one compact header, include leading whitespace and score repeated code and long identifiers. Expand up to sixteen aliases while retaining earlier display histories.
 - Add [local Ollama selection](docs/local.md) with explicit omissions, required lines and a bounded list of source blocks. Run it on demand in either client.
+- Add `ollama setup`, `ollama status` and `ollama remove` for one or both user profiles. Use a single local model or automatic routing. Preview changes with `--dry-run`.
+- Use `chat codex` or `chat claude` for a temporary local model session. The default chat model is Qwen 4.
+- Save 3,806 displayed tokens (1.51%) over v0.17.0 in a [166-command replay](docs/benchmark.md). Separately, four local lookups returned 59.62% fewer tokens than the existing excerpt tool while retaining all four required lines.
 - Preserve existing hooks, raw mode, tool exclusions and session storage limits.
 
 ## [0.17.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.17.0)
 
 - Shorten repeated fields in [shell displays](docs/display.md#local-phrase-definitions) and compare layouts that preserve larger repeated blocks. Custom decoders should expand only the declared `%` or `@` aliases.
 - Combine more [web and PDF line ranges](docs/automatic.md#numbered-web-and-pdf-results) and reuse shorter passages in one response. The optional `[tuh:copy =row]` legend enables shorter references. The decoder still reads older formats.
-- Save 18,656 displayed tokens (0.47%) over v0.16.0 in a [2,764-command Codex replay](docs/benchmark.md). Shell results contributed 10,736 tokens and web results contributed 7,920.
+- Save 18,656 displayed tokens (0.47%) over v0.16.0 in a [2,764-command Codex replay](docs/benchmark-v0.17.0.md). Shell results contributed 10,736 tokens and web results contributed 7,920.
 - Keep the Python hooks, Claude Code behavior, exclusions, raw mode and session storage limits unchanged.
 
 ## [0.16.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.16.0)
