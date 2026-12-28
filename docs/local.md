@@ -6,7 +6,7 @@ Use `local` when a particular question matters more than reading the entire file
 
 **Automatic lookups can read a file before file-tool approval.** Selected lines can reach your chat provider. Sensitive-data filters can miss secrets.
 
-Use the [v0.21.0 download](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.21.0/dobi-save.pyz) with Python 3.10+ on macOS or Linux. Install Ollama on an absolute PATH and choose a tag already present in `ollama list`. No command here downloads weights.
+Use the [v0.22.0 download](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) with Python 3.10+ on macOS or Linux. Install Ollama on an absolute PATH and choose a tag already present in `ollama list`. No command here downloads weights.
 
 ```sh
 python3 dobi-save.pyz ollama auto both --model granite3.3:8b --dry-run
@@ -24,6 +24,14 @@ During `ollama auto`, one local model checks three fixed examples. The model mus
 
 This uses the specified model or Granite with automatic routing. A successful profile is reused across unchanged setups. `--dry-run` skips inference and writes. Use `ollama auto both --no-calibration` with the same model options to keep automatic file selection while restoring standard labels. `ollama auto-status both` reports the saved profile. Profile 0 means standard. Use current shell hooks for recent-result references and the current [Codex adapter](automatic.md) for read headers. The adapter reads the setting on startup. No per-command model request is needed.
 
+### Repeated lookups in v0.22.0
+
+After upgrading from v0.21.0, rerun `ollama auto` with the same target and model options to update the prompt hook and its display profile. Refresh the Bash hooks and any installed Codex adapter as described in the [upgrade guide](../README.md#installing-from-source-or-upgrading).
+
+When a shorter label passes the first test, the selected model sees two fixed examples of the same repeated lookup. It must recover the first and last line numbers, number field width, repeated starting port and changed final port from each version. If the second format saves at least four local prompt tokens as well, profile 1 becomes 11 or 2 becomes 12. Otherwise the previous choice stays in effect. No generated prose is installed.
+
+These profiles shorten [numbered listings](markers.md#line-ranges) in both clients. The [Code Mode adapter](automatic.md#restored-spaces-in-code-mode) can also recognize a complete display after spaces are restored. Ordinary command processing uses deterministic rules. No command output or private session text goes to the model for calibration. Calibration measures the local model on fixed examples. It cannot predict every other model’s interpretation or costs.
+
 ### What triggers a read
 
 Ask one focused question about a relative path. Try “What is the retry destination for the heliotrope job in dispatch.log?” or “In src/worker.py, how does the queue handle backpressure?” Quotes or backticks around the path are optional. A direct question can omit the final question mark. Ordinary named files must share terms with the question.
@@ -38,6 +46,20 @@ Version 0.21.0 adds the following forms in both clients.
 | Why did the build fail? | Look for a failure diagnostic in `build.log`. |
 | Why are the tests failing? | Look for a failure diagnostic in `test.log`. |
 | How do I run the tests for this project? | Check `README.md`. This never starts a test. |
+
+Version 0.22.0 also accepts these requests.
+
+| Question | Scope |
+| --- | --- |
+| How can I run this project locally? | Check `README.md` for instructions. No commands run. |
+| What’s the command to run the unit tests? | Use the same README rule. |
+| What caused the build to fail? | Require a failure in `build.log`. |
+| What caused the test failure? | Require a failure in `test.log`. |
+| In `worker.ts#L148`, which queue handles retries? | Pin line 148. A missing or withheld target cancels the lookup. |
+| Explain `worker.ts:148:9` | Pin the line. The column does not affect selection. |
+| Explain the retry queue in `worker.ts`. | Require matching terms in the named file. |
+
+Native `@file` attachments stay with the client. These forms introduce no additional implicit filenames. Direct requests to run commands still skip file selection.
 
 Implicit paths always refer to the current working directory. No log search or directory scan runs. Line-targeted and implicit failure excerpts have a 1,200-byte limit. The hook skips results that cannot fit required evidence. Only a named line or a matching failure question can bypass ordinary term overlap.
 

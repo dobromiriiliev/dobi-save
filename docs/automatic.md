@@ -51,6 +51,14 @@ See [search and bounded evidence recovery](memory.md) for the optional `tuh.sear
 
 A successful `tools.exec_command` still runs once. Its original promise, result and output remain available to JavaScript. The helper watches for the first `text` call equal to the entire output string, with one command so far and room in the display budget. Other values, parsed objects and slices pass through. A later command cannot undo an earlier display. The helper does not track the provenance of two identical strings.
 
+### Restored spaces in Code Mode
+
+Starting with v0.22.0, [profiles 11 and 12](local.md#repeated-lookups-in-v0220) also recognize a complete multiline print after the caller has undone a final `| tr ' ' '~'` conversion. The adapter accepts quoted `~`, `^` or `_` in this narrow pattern. It runs no shell code. It compares the entire printed string to the returned value with every placeholder replaced by a space. There must be at least eight placeholders and no literal spaces in the encoded payload outside a recognized clipping notice. The text must fit the display budget and contain 512–65,536 UTF-16 units. Partial, edited and mismatched prints pass through. The adapter cannot tell if a placeholder was present in the original file before the command ran.
+
+The JavaScript promise and result retain the encoded output. For a compacted print `tuh.recall(id)` returns the full text the caller printed, including any original omission markers. It cannot retrieve bytes omitted upstream. Existing command exclusions, `# token-use-harness:raw` and `tuh.rawText(value)` still apply. To keep strict equality for all prints, use `--no-calibration` with the same automatic setup options and restart the adapter.
+
+### Reading the result
+
 A first eligible read gets a small header. If a later read repeats rows around a changed line, its display might be
 
 ```text

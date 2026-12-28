@@ -691,14 +691,17 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (!view && raw.length < 512) return raw;
     reads.push({ id, raw, view, binary });
     store(key, { next: id + 1, reads, snapshot: snapshotId() });
-    // Only the outgoing header changes. Store the canonical body so all
+    // Only the outgoing labels change. Store the canonical body so all
     // rows, slices, searches and old/new citations have the same offsets.
-    if (options.style === 1 || options.style === 2) {
-      const space = options.style === 1 ? "" : " ";
+    if ([1, 2, 11, 12].includes(options.style)) {
+      const space = options.style % 10 === 1 ? "" : " ";
+      const shown = options.style >= 11 && view
+        ? view.replace(/^\[tuh:lines (\d+-\d+) width (\d+) (tab|space|:|-)\]$/gm,
+                       "[tuh:L$1 w$2 $3]") : view;
       const head = "[read" + space + id;
       const dict = view && /^\[tuh:dict (\d+)\] /.exec(view);
-      if (dict) return head + " dict" + space + dict[1] + "] " + view.slice(dict[0].length);
-      return head + "]\n" + (view || raw);
+      if (dict) return head + " dict" + space + dict[1] + "] " + shown.slice(dict[0].length);
+      return head + "]\n" + (shown || raw);
     }
     return "[tuh:read " + id + "]\n" + (view || raw);
   }
@@ -724,8 +727,11 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Dobi Save display here. This does not authenticate arbitrary text.
   show.canonical = value => {
     if (typeof value !== "string") throw new TypeError("Expected display text");
-    return value.replace(/^\[read( ?)([1-9]\d*)(?: dict\1([2-9]|1[0-6])\] |\]\n)/,
+    const expanded = value.replace(/^\[read( ?)([1-9]\d*)(?: dict\1([2-9]|1[0-6])\] |\]\n)/,
       (_, space, id, n) => "[tuh:read " + id + "]\n" + (n ? "[tuh:dict " + n + "] " : ""));
+    if (expanded === value) return value;
+    return expanded.replace(/^\[tuh:L(\d+-\d+) w(\d+) (tab|space|:|-)\]$/gm,
+                            "[tuh:lines $1 width $2 $3]");
   };
   show.recall = id => find(id).raw;
   show.view = id => {

@@ -1,5 +1,13 @@
 # Release history
 
+## [0.22.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.22.0)
+
+- Extend automatic lookups in Codex and Claude Code to explicit line anchors, stack locations, short explanations and additional setup or failure questions. The same file limits and sensitive-data checks apply.
+- Let Ollama compare two fixed examples of a repeated read after the label test at setup. Require both answers and at least four local prompt tokens saved. Preserve the first label choice if the second check fails.
+- Use the validated profile for compact line ranges in both clients. In Codex Code Mode, accept one additional display form after checking every character of the space conversion. Keep the original JavaScript result, references, output limits and existing tool exclusions.
+- [Replay 3,869 commands](docs/benchmark-v0.22.0.md) with 451,964 fewer displayed tokens than v0.21.0. One Codex session accounts for 99.89% of that gain. Test the new questions separately on synthetic files.
+- To update, preview the Bash hook installation, refresh the Codex adapter if used, then rerun `ollama auto` with the same model options. Review changed hook commands in the client before enabling them. A fresh client process loads the new adapter. Prompt hooks can read a file before normal file-tool approval.
+
 ## [0.21.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.21.0)
 
 - Add [automatic lookups](docs/local.md#automatic-prompt-lookups) for a named line, project test instructions and specific build or test failures. Failure questions can read the working directory’s `build.log` or `test.log` before file-tool approval. Skip suspicious assignments and already shortened displays.

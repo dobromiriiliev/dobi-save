@@ -336,6 +336,9 @@ def compact(value, *, defer_literals=False):
             n = len(candidate.encode())
             if before - n >= 128 and n * 20 <= before * 19:
                 best = candidate
+    if best != value and "[tuh:lines " in best and label_style() in (11, 12):
+        return re.sub(r"(?m)^\[tuh:lines (\d+-\d+) width (\d+) (tab|:|-)\]$",
+                      r"[tuh:L\1 w\2 \3]", best)
     return best
 
 
@@ -549,7 +552,7 @@ def label_style():
             return 0
         data = json.loads(path.read_bytes())
         style = data.get("labels") if isinstance(data, dict) and data.get("version") == 1 else 0
-        return style if type(style) is int and style in (1, 2) else 0
+        return style if type(style) is int and style in (1, 2, 11, 12) else 0
     except (OSError, ValueError, RecursionError):
         return 0
 
@@ -601,9 +604,9 @@ def replace_visible(value, prior):
                 if n > best and size >= 160:
                     best = n
                     unit = "result" if back == 1 else "results"
-                    if style == 1:
+                    if style in (1, 11):
                         label = f"{TAG}back{back} part{part} L{j + 1}-{j + n}]"
-                    elif style == 2:
+                    elif style in (2, 12):
                         label = f"{TAG}{back} back, part {part}, lines {j + 1}-{j + n}]"
                     else:
                         label = f"{TAG}same as {back} {unit} back, part {part} lines {j + 1}-{j + n}]"

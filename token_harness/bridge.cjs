@@ -10,7 +10,7 @@ function preload(skip, budget = 10000, style = 0) {
   const source = name => readFileSync(join(__dirname, name), "utf8");
   return Buffer.from("try{(function(global,module){\n" + source("display.js") +
     "\n" + source("automatic.js") + "\nautomatic(global," + JSON.stringify(skip) +
-    "," + budget + "," + (style === 1 || style === 2 ? style : 0) + ");})(globalThis);}catch{}\n");
+    "," + budget + "," + ([1, 2, 11, 12].includes(style) ? style : 0) + ");})(globalThis);}catch{}\n");
 }
 
 function varint(n) {

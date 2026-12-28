@@ -62,7 +62,7 @@ def label_style(folder):
             return 0
         data = json.loads(path.read_bytes())
         style = data.get("labels") if isinstance(data, dict) and data.get("version") == 1 else 0
-        return style if type(style) is int and style in (1, 2) else 0
+        return style if type(style) is int and style in (1, 2, 11, 12) else 0
     except (ValueError, OSError, RecursionError):
         return 0
 

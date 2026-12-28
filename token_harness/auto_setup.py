@@ -102,7 +102,7 @@ def plan(client, action, model, binary, *, calibrate_labels=True):
     # without calibration explicitly clears an existing profile.
     if (state.get("model") != model or state.get("binary") != binary
             or previous != package or type(state.get("labels")) is not int
-            or state.get("labels") not in (1, 2) or not calibrate_labels):
+            or state.get("labels") not in (1, 2, 11, 12) or not calibrate_labels):
         state.pop("labels", None)
     state.update(python=python, binary=binary, model=model, sha=sha(package))
     group = entry(script, sha(package), model, python, binary)
@@ -137,7 +137,7 @@ def manage(args):
               "Selected lines enter the chat. Avoid sensitive profiles.")
     fit = args.operation == "auto" and not getattr(args, "no_calibration", False)
     if fit:
-        print("Calibrate result labels with fixed synthetic examples on local Ollama if needed.")
+        print("Test labels and repeated displays with fixed local Ollama examples if needed.")
     changes, tags, ready = [], set(), True
     for client in clients:
         edits, models = plan(client, args.operation, getattr(args, "model", None) or "", binary,
@@ -167,7 +167,7 @@ def manage(args):
                 continue
             if style is None:
                 style = calibrate.train(binary, state["model"] or ollama_setup.AUTO[0])
-            if style in (1, 2):
+            if style in (1, 2, 11, 12):
                 state["labels"] = style
                 edit.after = dump(state)
         changes = [c for c in changes if c.before != c.after]

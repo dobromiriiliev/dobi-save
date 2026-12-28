@@ -40,6 +40,8 @@ The first row is line 98. The first blank row is line 103. The last row is line 
 
 The filter checks each prefix exactly. A gap, changed separator or unexpected padding breaks a run. Each marker covers 12–40 lines. Short tails retain their own numbers. No line numbers are inferred for unmarked rows.
 
+With the [extended profile](local.md#repeated-lookups-in-v0220), `[tuh:L98-109 w6 tab]` carries the same first line, last line, width and delimiter as the long label above. Numbering and padding rules do not change. In Code Mode, `tuh.canonical(display)` expands the compact headers on a Dobi Save display. Use `tuh.recall(id)` for the original visible text.
+
 ## Paths inside messages
 
 ```text

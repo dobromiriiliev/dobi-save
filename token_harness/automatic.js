@@ -214,6 +214,21 @@ function automatic(g, skip, budget, style = 0) {
     if (!used) charge(value);
     return text(value, ...rest);
   }
+  // A terminal tr can encode spaces for transport. Some clients reverse it
+  // just before printing. Check the whole visible value, including any cap
+  // notice. Do not recover, store or display bytes the caller left out.
+  function restoredSpaces(value) {
+    if ((style !== 11 && style !== 12) || webCalls || typeof value !== "string" ||
+        value.length < 512 || value.length > 65536 || value.length !== ready.output.length ||
+        ready.command.length > 65536 || !value.includes("\n")) return false;
+    const match = /\|[ \t]*(?:\/usr\/bin\/)?tr[ \t]+(['"]) \1[ \t]+(['"])([~^_])\2[ \t\r\n]*$/.exec(ready.command);
+    if (!match) return false;
+    const encoded = ready.output;
+    const payload = encoded.replace(/^Warning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n/, "")
+                           .replace(/…\d+ tokens truncated…/, "");
+    if (payload.includes(" ") || payload.split(match[3], 9).length < 9) return false;
+    return encoded.replaceAll(match[3], " ") === value;
+  }
   function print(value, ...rest) {
     if (!used) charge(value);
     if (!used && remaining >= 0 && !rest.length && calls === 0 && webCalls === 1 &&
@@ -224,7 +239,7 @@ function automatic(g, skip, budget, style = 0) {
       return text(output);
     }
     if (used || remaining < 0 || rest.length || calls !== 1 ||
-        !ready || value !== ready.output) return text(value, ...rest);
+        !ready || (value !== ready.output && !restoredSpaces(value))) return text(value, ...rest);
     used = true;
     return show(ready.command, {exit_code: 0, output: value});
   }

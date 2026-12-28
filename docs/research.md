@@ -15,7 +15,7 @@ These 40 papers inform ten design questions. The links lead to public papers. Th
 | How much effort does each task need? | [Budget](budget.md) selects measured policies for task groups and checks held-out outcomes when supplied. | The command makes recommendations. It does not train a router or set model parameters. |
 | Will a shorter input disrupt the cache? | [Prefix diagnostics](budget.md) compare ordered module labels and record cache writes and reads separately. | Only provider measurements show real cache hits. Dobi Save cannot change the server cache. |
 | Can a small detail be found after many turns? | [Memory tests](../tests/memory.cjs) cover position, changed facts, qualifiers, omissions, expiry and literal misses. | Exact retrieval tests cannot establish model comprehension. |
-| Is the task still solved at lower total cost? | [Paired trials](budget.md) include retries, failed runs, retrieval calls and optional weights. [Replay](benchmark-v0.21.0.md) checks restoration. | A display replay cannot establish engineering task success or actual bills. |
+| Is the task still solved at lower total cost? | [Paired trials](budget.md) include retries, failed runs, retrieval calls and optional weights. [Replay](benchmark-v0.22.0.md) checks restoration. | A display replay cannot establish engineering task success or actual bills. |
 
 ## Reading list
 

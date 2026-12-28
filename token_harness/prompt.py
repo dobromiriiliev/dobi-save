@@ -53,9 +53,21 @@ PROJECT = re.compile(
 TESTS = re.compile(
     r"how (?:do|can|should) (?:i|we) run (?:the )?(?:unit )?tests"
     r"(?: (?:in|for) (?:this|the) (?:project|repo|repository|package))?\??$", re.I)
+# Accept explicit how-to questions only. A request to run a command must
+# never fall through to these patterns.
+HOWTO = re.compile(
+    r"(?:how (?:do|can|should) (?:i|we) (?:run|start|set up) "
+    r"(?:this|the) (?:project|repo|app|application|server)(?: locally)?|"
+    r"what(?:'s| is) the command to (?:run (?:the )?(?:unit )?tests|"
+    r"(?:start|build|install|test) (?:this|the) (?:project|app|package|server))|"
+    r"how (?:do|can|should) (?:i|we) install (?:the )?dependencies "
+    r"for (?:this|the) (?:project|repo|package))\??", re.I)
 FAILURE = re.compile(
     r"(?:why (?:did|does) (?:my|the|this) (build|tests?) fail|"
     r"why (?:is|are) (?:my|the|this) (build|tests?) failing|"
+    r"what caused (?:my|the|this) (build|tests?) to fail|"
+    r"what caused (?:my|the|this) (build|test) failure|"
+    r"why (?:did|does) (?:my|the|this) (test) suite fail|"
     r"what (?:failed|went wrong) in (?:the )?(build|tests?) log)\??$", re.I)
 LOCATION = re.compile(r":([1-9][0-9]{0,3})(?=[ ?,'\x60\"]|$)")
 # Avoid treating "0 failed" or a passing run with a warning as a failure.
@@ -95,12 +107,17 @@ def question(prompt):
     text = prompt.strip().replace("’", "\x27")
     # "run" is normally excluded. Only a complete how-to question can
     # opt into this exception, never a request to run a command.
-    if TESTS.fullmatch(text.removesuffix(".")):
+    if TESTS.fullmatch(text.removesuffix(".")) or HOWTO.fullmatch(text.removesuffix(".")):
         return "README.md", text
+    # Leave native @file attachments to the client. A GitHub-style line
+    # anchor still has to pass the usual single-file and path checks.
+    if "#" in text:
+        text = re.sub(r"(?<=\w)#L([1-9]\d{0,3})(?=[ ?,\x60'\"]|$)", r":\1", text)
     if (not re.fullmatch(r"[\w .,/:\x27`?\"-]+", text, re.ASCII)
             or "?" in text[:-1] or ".." in text or SKIP.search(text)
             or SENSITIVE_DATA.search(text)):
         return None
+    explaining = re.match(r"^(?:please )?(?:(?:can|could|would) you )?explain ", text, re.I)
     text = re.sub(r"^(?:please )?(?:(?:can|could|would) you )?(?:tell me |explain )?", "", text, flags=re.I)
     text = text.removesuffix(".")
     if failure := FAILURE.fullmatch(text):
@@ -119,6 +136,11 @@ def question(prompt):
             or path[0].startswith(("/", "-"))):
         return None
     stop = path.end()
+    # Stack frames can include a column. Use the same physical line,
+    # never interpolate a byte offset into the file reader.
+    frame = re.match(r":([1-9]\d{0,3}):[1-9]\d{0,5}(?=[ ?,\x60'\"]|$)", text[stop:], re.ASCII)
+    if frame:
+        text = text[:stop] + ":" + frame[1] + text[stop + frame.end():]
     location = LOCATION.match(text, stop)
     if location:
         if int(location[1]) > 8192:
@@ -127,6 +149,9 @@ def question(prompt):
     rest = text[:path.start()] + " FILE " + text[stop:]
     rest = " ".join(re.sub(r"""[`'"]""", "", rest).split())
     rest = re.sub(r"^((?:(?:in|from|using|for|within|according to) )?FILE)\s*[:,]\s*", r"\1 ", rest, flags=re.I)
+    if explaining and (re.fullmatch(r"(?:the )?[\w-]+(?: [\w-]+){0,5} (?:in|from) FILE\??", rest, re.I)
+                       or (location and rest.rstrip("?") == "FILE")):
+        rest = "what explains " + rest
     if (re.search(r"[/:.]|\bFILE\b.*\bFILE\b", rest) or
             not re.match(r"^(?:(?:(?:in|from|using|for|within|according to) )?FILE )?"
                          r"(?:where|what|which|why|how|when|does|is|are|can|do)\b", rest, re.I)

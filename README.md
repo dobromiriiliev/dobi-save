@@ -2,11 +2,11 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.21.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.21.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.22.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-In a [replay of 2,828 commands](docs/benchmark-v0.21.0.md), Dobi Save with Dobi Token Lens used **754,884 fewer displayed tokens (16.86%)** than the estimated baseline without either tool. With Lens held constant, v0.21.0 saved **8,957 more tokens (0.24%)** than v0.20.0. The sample was almost entirely Codex.
+In a [replay of 3,869 commands](docs/benchmark-v0.22.0.md), **v0.22.0 with Dobi Token Lens saved 1,475,606 displayed tokens (23.78%)** against the estimated baseline without either tool. Of that total, the upgrade from v0.21.0 accounted for **451,964 tokens (8.72%)** with Lens held constant. One Codex session accounted for 99.89% of that improvement. [See how the results vary by workload](#benchmarks).
 
 | What you want | Where to start |
 | --- | --- |
@@ -19,7 +19,7 @@ In a [replay of 2,828 commands](docs/benchmark-v0.21.0.md), Dobi Save with Dobi 
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.21.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.21.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.22.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
 
 ### Both clients
 
@@ -61,14 +61,14 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.21.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.22.0
 dobi-save install both
 dobi-save status both
 ```
 
 From a source checkout use `python3 -m token_harness` or run `python3 scripts/build_zipapp.py` and use `python3 dist/dobi-save.pyz`. The previous CLI name `token-use-harness` still works.
 
-**Upgrading from v0.20.0**
+**Upgrading from v0.21.0**
 
 1. Use the new application for `install both --dry-run`, then `install both`. Existing exclusions are preserved. If you use [automatic lookup](#automatic-file-questions), repeat `ollama auto both` with your existing model options. If you use the [desktop adapter](#codex-code-mode), refresh it separately.
 2. Start fresh sessions. Review both Codex Bash commands and, if enabled, `UserPromptSubmit`. The nested pre-hook’s identifier changes when the shared filter changes. Check the corresponding Claude Code entries.
@@ -80,14 +80,18 @@ Already use an excerpt tool? Add `--skip-command log-slicer` to the install comm
 
 ### Automatic file questions
 
-On macOS or Linux, the optional prompt hook can select lines from **one file** when you submit a focused question. It never searches the directory for candidates. The following forms are new in v0.21.0.
+On macOS or Linux, the optional prompt hook can select lines from **one file** when you submit a focused question. It never searches the directory for candidates. Try one of these questions in a project with a matching file.
 
 | Ask in either client | What the hook checks |
 | --- | --- |
-| Why did the build fail? | `build.log` in the working directory, with a failure diagnostic |
-| Why are the tests failing? | `test.log` in the working directory, with a failure diagnostic |
-| How do I run the tests for this project? | The working directory’s `README.md` |
-| Which scheduler handles the queue in `bridge.ts:148`? | Line 148 and up to two eligible lines on each side |
+| What caused the build to fail? | A failure diagnostic in `build.log` |
+| What caused the test failure? | A failure diagnostic in `test.log` |
+| How can I run this project locally? | Setup instructions in `README.md` |
+| In `bridge.ts#L148`, which scheduler handles the queue? | Line 148 plus up to two eligible lines on each side |
+| Explain `engine.py:148:9` | Line 148 in the named file |
+| Explain the retry queue in `worker.ts`. | Lines matching the question in the named file |
+
+The three implicit filenames refer only to the working directory. Dobi Save leaves native `@file` attachments to the client. [Lookup rules and exclusions](docs/local.md#what-triggers-a-read)
 
 > [!IMPORTANT]
 > The hook can read a file **before file-tool approval**. Selection runs locally, but your chat provider can receive the selected lines. Sensitive-data checks can miss secrets. Review the [privacy limits](docs/local.md#automatic-prompt-lookups) before enabling it.
@@ -103,7 +107,9 @@ python3 dobi-save.pyz ollama auto-status both
 
 Review `UserPromptSubmit` in each client and grant trust in Codex after inspection. Start fresh sessions in a non-sensitive project. Try a question above, or ask “In dispatch.log, what is the retry destination for the heliotrope job?” The file must be larger than 4 KiB and no larger than 256 KiB. Missing or unsuitable files leave the chat unchanged.
 
-**Shorter result labels.** During setup, Ollama tests three formats on synthetic examples. A shorter label must preserve all seven numeric fields in the extraction test. Dobi Save stores the chosen format and applies it without model calls per shell command. Use current Bash hooks for references and the current Code Mode adapter for read headers. Add `--no-calibration` to retain standard labels. [How calibration works](docs/local.md#shorter-result-labels-in-v0210)
+**Setup checks.** Ollama compares three label formats on fixed examples. If a shorter format preserves all seven numeric fields, a second test checks a repeated lookup with a changed value. Both presentations must return five correct fields and the compact one must save at least four local prompt tokens. A passing profile enables shorter line ranges in both clients and [verified space restoration in Code Mode](docs/automatic.md#restored-spaces-in-code-mode). The hooks and adapter apply these rules without a model call per command. [How calibration works](docs/local.md#repeated-lookups-in-v0220)
+
+Use `--no-calibration` with the same setup options to keep automatic file lookup and use the standard display format. Restart the client after changing profiles.
 
 Set `DOBI_SAVE_AUTO=0` before launching a client to pause automatic context and restore standard labels. Remove the prompt hooks separately with `python3 dobi-save.pyz ollama auto-remove both`. [Review the hook](token_harness/prompt.py) · [Review setup](token_harness/auto_setup.py)
 
@@ -159,31 +165,29 @@ Choose one command. Omit `-q` to open the interactive client. The temporary serv
 
 ## Benchmarks
 
-### v0.21.0 on 2,828 recorded commands
+### v0.22.0 on 3,869 recorded commands
 
-Dobi Save and Dobi Token Lens together reduced estimated displayed tokens by **16.86%**. Holding Lens enabled in the baseline, Dobi Save alone accounted for **699,027 tokens (15.81%)** of estimated savings. Both version columns use Lens and automatic Ollama.
+Both versions ran with automatic Ollama and Dobi Token Lens enabled. The estimated baseline removes both Dobi Save and Dobi Token Lens. The last column measures the change from v0.21.0.
 
-| Client | Commands | Neither tool, estimated | v0.20.0 | v0.21.0 | Saved by upgrade |
+| Client | Commands | Neither tool, estimated | v0.21.0 | v0.22.0 | Saved by upgrade |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Codex | 2,825 | 4,474,410 | 3,728,591 | 3,719,648 | 8,943 |
-| Claude Code | 3 | 2,825 | 2,717 | 2,703 | 14 |
-| **Combined** | **2,828** | **4,477,235** | **3,731,308** | **3,722,351** | **8,957** |
+| Codex | 3,866 | 6,203,103 | 5,179,583 | 4,727,619 | 451,964 |
+| Claude Code | 3 | 2,825 | 2,703 | 2,703 | 0 |
+| **Combined** | **3,869** | **6,205,928** | **5,182,286** | **4,730,322** | **451,964** |
 
-- **Across 3,423 results**, 1,562 got shorter, 1,861 were unchanged and none grew compared with v0.20.0. Shorter labels selected at setup explain all 8,957 additional tokens saved.
-- **The best session** saved 180,850 tokens (26.94%) across 365 commands compared with neither tool.
-- **The largest percentage on one result** was 97.64%. A repeat read fell from an estimated 1,015 tokens to 27 in v0.20.0 and 24 in v0.21.0. Three saved tokens came from the upgrade.
+**Where the savings came from.** One helper restored spaces before printing output, so v0.21.0 missed repeated text. Code Mode now checks the entire conversion before reusing prior text. It preserves the original result for JavaScript. This change saved **451,412 tokens**, including later reuse. Shorter numbered headings saved **552**. Across 4,687 results, 585 shrank, 4,095 stayed the same and seven grew by a combined 109 tokens.
 
-The replay counts displayed text with `o200k_base`. It excludes chat traffic, caching, local inference and billing. This workload informed development. Three Claude Code commands provide too little evidence to predict typical Claude Code savings.
+- **Overall** the combined saving was **23.78%**. Keeping Lens in the baseline instead gives an estimated 1,412,180 tokens saved by Dobi Save (22.99%).
+- **Concentration matters.** One 755-command Codex session saved 44.89% against neither tool. Across the other 3,114 commands, upgrading from v0.21.0 saved 519 tokens (0.01%). Three Claude Code commands are too few to estimate typical savings.
+- **Best single result** fell from 3,340 tokens to 45 (98.65%) using four checked references to earlier text. It had no upstream clipping.
+
+The replay uses `o200k_base` for displayed text and result metadata. It excludes other chat traffic, caching, local inference and billing. This sample informed development.
 
 ### Did the automatic file lookup help?
 
-**Zero recorded prompts qualified.** A prompt hook sees a question before the assistant chooses commands. The 33 recorded inputs lacked an eligible file question, even when later shell commands named files.
+None of the 44 recorded inputs qualified for file lookup, so the replay assigns it **zero tokens saved**. In separate tests with synthetic files and local models, each client’s v0.22.0 hook returned the required line on **7 of 7** questions, up from 1 of 7 with v0.21.0. An excerpt saves context only when it replaces a more expensive read.
 
-In **separate synthetic tests**, each client returned the required line for all four new questions, up from zero in v0.20.0. Per client, the four excerpts used 954 tokens versus 12,321 for full reads. An excerpt only saves context if it prevents a more expensive lookup. These tests contribute no savings to the replay.
-
-[Fresh sessions](docs/benchmark-v0.21.0.md#fresh-client-sessions) also confirmed that the expected evidence reached both clients in all ten enabled checks. All ten disabled controls omitted it. In four separate local Qwen 4 trials, both clients gave the correct answers. Claude Code read the build log again in one trial.
-
-[Method, counts and limits](docs/benchmark-v0.21.0.md) · [Earlier 1,666-command replay](docs/benchmark-v0.20.0.md) · [Measure your own workload](#measure-token-use-offline)
+[Method and verification](docs/benchmark-v0.22.0.md) · [Earlier 2,828-command replay](docs/benchmark-v0.21.0.md) · [Measure your own workload](#measure-token-use-offline)
 
 ### Why savings vary by workload
 

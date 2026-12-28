@@ -247,6 +247,7 @@ class AutomaticLookup(unittest.TestCase):
             prompt.local.select(value, "queue retry", 512, (), lambda q, b: [1])
 
     def test_calibrate_once_and_clear(self):
+        self.fit.return_value = 11
         self.cli("auto", "--dry-run")
         self.fit.assert_not_called()
         self.cli("auto")
@@ -255,7 +256,7 @@ class AutomaticLookup(unittest.TestCase):
         self.fit.assert_called_once_with(self.binary, "granite3.3:8b")
         for root in (self.cx, self.cl):
             state = json.loads((root / auto_setup.FOLDER / "prompt-auto.json").read_bytes())
-            self.assertEqual(state["labels"], 1)
+            self.assertEqual(state["labels"], 11)
         self.cli("auto", "--no-calibration")
         self.fit.assert_called_once()
         for root in (self.cx, self.cl):
@@ -265,6 +266,33 @@ class AutomaticLookup(unittest.TestCase):
         self.fit.assert_called_with(self.binary, "small:latest")
         self.cli("auto-remove")
         self.assertEqual(self.snapshot(), {})
+
+    def test_project_questions_and_anchors(self):
+        for text, filename in (
+            ("How can I run this project locally?", "README.md"),
+            ("What’s the command to run the unit tests?", "README.md"),
+            ("How should we install dependencies for this repo?", "README.md"),
+            ("What caused the build to fail?", "build.log"),
+            ("Why did this test suite fail?", "test.log"),
+            ("What caused the test failure?", "test.log"),
+            ("Explain the retry queue in worker.ts.", "worker.ts"),
+            ("In src/worker.ts#L148, which queue handles retries?", "src/worker.ts"),
+            ("Explain worker.ts:148:9", "worker.ts"),
+        ):
+            name, query = prompt.question(text)
+            self.assertEqual(name, filename)
+            if "148" in text:
+                self.assertIn(":148", query)
+                self.assertNotIn(":9", query)
+        for text in (
+            "Run the project locally", "How can I run this project locally and edit it?",
+            "What caused the build to fail? Fix that.", "Explain @worker.ts#L148",
+            "Explain ../worker.ts:148:1", "Explain https://example.org/worker.ts#L148",
+            "Explain worker.ts:8193:1", "Explain worker.ts#L002", "Explain worker.ts:148:0",
+            "Explain worker.ts#L148 and queue.ts#L160", "Explain the file in secrets.ts.",
+            "Explain the retry queue in worker.ts and update it.", "Explain worker.ts",
+        ):
+            self.assertIsNone(prompt.question(text), text)
 
     def test_implicit_log_questions_are_narrow(self):
         for text, file in (("Why did the build fail?", "build.log"),

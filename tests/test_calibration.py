@@ -29,6 +29,7 @@ class Calibration(unittest.TestCase):
     def test_choice_and_failure(self):
         with patch.object(calibrate.local, "server", return_value=nullcontext(1020)), \
                 patch.object(calibrate.local, "local_info", return_value=("demo", 4096, [])), \
+                patch.object(calibrate, "reuse_trial", return_value=False), \
                 patch.object(calibrate, "measure") as probe:
             for trials, winner in (([(128, True), (94, False), (101, True)], 2),
                                    ([(128, True), (126, True), (124, False)], 0),
@@ -42,9 +43,9 @@ class Calibration(unittest.TestCase):
             root = Path(folder)
             with patch.object(hook, "__file__", str(root / "hook.py")):
                 settings = root / "prompt-auto.json"
-                for value in [0, 1, 2, 3, True, [], "1", None]:
+                for value in [0, 1, 2, 3, 10, 11, 12, 13, True, [], "11", None]:
                     settings.write_text(json.dumps(dict(version=1, labels=value)))
-                    expected = value if type(value) is int and value in (1, 2) else 0
+                    expected = value if type(value) is int and value in (1, 2, 11, 12) else 0
                     self.assertEqual(hook.label_style(), expected)
                     self.assertEqual(desktop_entry.label_style(root), expected)
                     with patch.dict(os.environ, DOBI_SAVE_AUTO="0"):
@@ -58,9 +59,44 @@ class Calibration(unittest.TestCase):
         rows = [f"result of work item {j}" for j in range(280)]
         old = "\n".join(rows)
         piece = "\n".join(rows[201:234])
-        for style in range(3):
+        for style in (0, 1, 2, 11, 12):
             with patch.object(hook, "label_style", return_value=style):
                 label = hook.replace_visible(piece, [(5, 2, old)])
-                self.assertEqual(label, calibrate.BACK[style].format(n=5, d=2, a=202, b=234))
+                self.assertEqual(label, calibrate.BACK[style % 10].format(n=5, d=2, a=202, b=234))
                 self.assertEqual(hook.compact(label), label)
                 self.assertEqual(hook.compact("[read12]\n" + old), "[read12]\n" + old)
+
+    def test_pair_requires_both_answers_and_real_savings(self):
+        with patch.object(calibrate, "_trial") as trial:
+            for first, second, ok in [
+                ((320, True), (316, True), True), ((320, True), (317, True), False),
+                ((320, False), (213, True), False), ((320, True), (210, False), False),
+            ]:
+                trial.side_effect = [first, second]
+                self.assertIs(calibrate.reuse_trial(1020, "demo", 1), ok)
+                self.assertIn("[r17:1-12]", trial.call_args.args[2])
+                self.assertEqual(trial.call_args.args[-1]["final_port"], 8294)
+
+    def test_failed_pair_preserves_old_label_choice(self):
+        with patch.object(calibrate.local, "server", return_value=nullcontext(1020)), \
+                patch.object(calibrate.local, "local_info", return_value=("demo", 4096, [])), \
+                patch.object(calibrate, "reuse_trial") as pair, \
+                patch.object(calibrate, "measure") as probe:
+            for style in (1, 2):
+                for outcome, expected in [(True, style+10), (False, style), (ValueError(), style)]:
+                    probe.side_effect = [(128, True), (90, style == 1), (90, style == 2)]
+                    pair.side_effect = [outcome]
+                    self.assertEqual(calibrate.train("ollama", "demo"), expected)
+                    pair.assert_called_with(1020, "demo", style)
+
+    def test_numbered_output(self):
+        for sep, label in [("\t", "tab"), ("-", "-"), (":", ":")]:
+            raw = "\n".join(f"{n:6}{sep}queue {n ** 2}" for n in range(301, 381))
+            with patch.object(hook, "label_style", return_value=1):
+                prior = hook.compact(raw)
+            for style in (11, 12):
+                with patch.object(hook, "label_style", return_value=style):
+                    view = hook.compact(raw)
+                    self.assertIn(f"[tuh:L301-340 w6 {label}]", view)
+                    self.assertEqual(view.replace("[tuh:L", "[tuh:lines ").replace(" w6 ", " width 6 "), prior)
+                    self.assertEqual(hook.compact(view), view)
