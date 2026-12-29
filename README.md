@@ -2,15 +2,23 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.25.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save-cache-fix.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.26.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.26.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-## What's new in v0.25.0
+## What's new in v0.26.0
 
-**2,060,563 fewer displayed tokens across 7,702 Codex command results.** In a [matched replay](#benchmarks), v0.25.0 saved 24.13% against raw output. It recovered the savings lost in v0.24.0 and used 0.038% fewer tokens than v0.23.0.
+**154,161 fewer display tokens across 1,136 Codex commands.** The [matched replay](#benchmarks) showed a 21.07% reduction from unfiltered output and 1.03% fewer tokens than v0.25.0.
 
-Adaptive mode counts tokens locally, handles short and Unicode output, reuses visible text in the same session and selects a smaller recoverable format when possible. It automatically skips `lens-read`, `read-excerpts` and `token-lens`. [Prepare the offline cache](docs/adaptive.md#offline-tokenizer-cache-for-v0250) before enabling it.
+With the [offline cache](docs/adaptive.md#offline-tokenizer-cache-for-v0250), adaptive Codex Code Mode now does five things differently.
+
+1. Rank repeated phrases by token cost and check substitutions in context.
+2. Try dictionaries on outputs as short as 96 characters, down from 512.
+3. Use a smaller header for one definition when it pays off.
+4. Drop character offsets when an inline reference reuses an entire earlier line.
+5. Compare final displays including labels and links before choosing a dictionary.
+
+JavaScript keeps the original output. References stay in the current session. Claude Code retains its existing adaptive Bash filter. These five changes apply to the Codex JavaScript adapter only. Both clients skip `lens-read`, `read-excerpts` and `token-lens`.
 
 | What you want | Where to start |
 | --- | --- |
@@ -24,14 +32,13 @@ Adaptive mode counts tokens locally, handles short and Unicode output, reuses vi
 
 ## Install
 
-Download [dobi-save-cache-fix.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save-cache-fix.pyz) and [SHA256SUMS-cache-fix](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/SHA256SUMS-cache-fix) into the same folder. This corrected v0.25.0 build lets the isolated Codex bridge locate the offline vocabulary. The original tagged build can fall back to the older ASCII filter. Verify the checksum before using the shorter local filename in the examples below.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.26.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.26.0/SHA256SUMS) into the same folder. Verify the file before running it.
 
 ```sh
-grep '  dobi-save-cache-fix.pyz$' SHA256SUMS-cache-fix | shasum -a 256 -c -
-cp dobi-save-cache-fix.pyz dobi-save.pyz
+grep '  dobi-save.pyz$' SHA256SUMS | shasum -a 256 -c -
 ```
 
- Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
 
 ### Adaptive installation
 
@@ -92,7 +99,7 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.25.0-cache-fix
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.26.0
 dobi-save install both
 dobi-save status both
 ```
@@ -231,6 +238,19 @@ Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`.
 Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
 
 ## Benchmarks
+
+### v0.26.0 on 1,136 Codex command results
+
+| Configuration | Display tokens | Tokens saved | Reduction |
+| --- | ---: | ---: | ---: |
+| Without Dobi Save or Dobi Token Lens | 731,831 | 0 | 0% |
+| v0.23.0 | 584,137 | 147,694 | 20.18% |
+| v0.25.0 | 583,655 | 148,176 | 20.25% |
+| **v0.26.0** | **577,670** | **154,161** | **21.07%** |
+
+Compared with v0.25.0, 494 commands improved, 600 tied and 42 grew by 111 tokens combined. The net saving was 5,985 tokens. The largest percentage improvement on one command was 34.83% (89 to 58). No result exceeded the baseline.
+
+This in-sample replay counted displayed text with o200k_base across 51 Codex sessions. It does not measure bills, total conversation tokens, speed or answer quality. No comparable Claude Code commands were available. The earlier 7,702-command study below used a different sample. [Breakdown and methodology](benchmarks/v0.26.0/Benchmark.md)
 
 ### v0.25.0 on 7,702 Codex command results
 

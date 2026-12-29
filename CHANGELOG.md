@@ -1,5 +1,11 @@
 # Release history
 
+## [0.26.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.26.0)
+
+Adaptive Codex Code Mode scores repeated phrases in context, tries shorter outputs, compacts single definitions, shortens whole-line references and compares rendered dictionary costs. The shared Bash hooks are unchanged. Refresh the desktop adapter and reopen Codex to enable the changes.
+
+On 1,136 Codex commands the new display used 577,670 tokens, down 21.07% from baseline and 1.03% from v0.25.0. These are display counts only. No paired Claude Code sample was available. [Matched replay](benchmarks/v0.26.0/Benchmark.md)
+
 ## [0.25.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.25.0)
 
 The cache-fix assets pass the tokenizer directory to isolated Codex bridges. Use these assets when installing v0.25.0. The original tag and checksums are preserved.

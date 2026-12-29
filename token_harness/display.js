@@ -24,8 +24,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
 
   // Factor repeated phrases only after cross-read matching. A definition
   // belongs to this display alone. It never covers a warning or a reference.
-  function factor(body, raw, narrow = false, reserved = null) {
-    if (body.length < 512 || alias.test(raw)) return body;
+  function factor(body, raw, narrow = false, reserved = null, priced = false) {
+    if (body.length < (priced ? 96 : 512) || alias.test(raw)) return body;
     const rows = body.split("\n");
     const keep = rows.map((row, i) => reserved?.has(i) || protectedRow(row));
     const windows = [];
@@ -98,11 +98,22 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const overhead = cost + headerCost;
       const net = perCopy * count - overhead;
       const units = (key.length - 2) * count - label("@A", key).length;
-      if (net > 0 && units >= 8) {
+      if ((net > 0 && units >= 8) || (priced && units >= -8 && count >= 2)) {
         choices.push({key, perCopy, overhead, gain: narrow ? units : 24 * net + units});
       }
     }
     const top = choices.sort((a,b) => b.gain - a.gain).slice(0,256);
+    if (priced) {
+      // Rank the bounded shortlist by tokenizer cost. Recheck each edit
+      // in context since punctuation can merge with surrounding tokens.
+      for (const c of top) {
+        const cost = options.count(c.key);
+        c.gain = (cost - 1) * votes.get(c.key) - cost - 3;
+      }
+      top.sort((a,b) => b.gain - a.gain);
+      top.length = Math.min(64, top.length);
+    }
+    let work = 96000;
     const defs = new Map();
     let header = "";
     for (const {key, perCopy, overhead} of top) {
@@ -118,8 +129,15 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         copies += chunks.length - 1;
         edits.push([i, chunks.join(name)]);
       }
-      if (copies < 2 || perCopy * copies <= overhead ||
-          (key.length - name.length) * copies - definition.length < 8) continue;
+      if (copies < 2 || (!priced && (perCopy * copies <= overhead ||
+          (key.length - name.length) * copies - definition.length < 8))) continue;
+      if (priced) {
+        if ((work -= edits.reduce((n,[i]) => n + rows[i].length,0)) < 0) break;
+        const prefix = /&[A-P]/.test(raw) ? "@" : "&";
+        const charge = str => options.count(str.replace(/@[A-P]/g, t => prefix + t[1]));
+        const saved = edits.reduce((n,[i,line]) => n + charge(rows[i]) - charge(line),0);
+        if (saved <= charge(name + "=" + key + "|\n")) continue;
+      }
       defs.set(name, key);
       header += definition;
       for (const [i,line] of edits) rows[i] = line;
@@ -131,7 +149,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (out.replace(/@[A-P]/g, name => defs.get(name)) !== body) return body;
     const result = header + out;
     // Long candidates can crowd out a shorter, more frequent phrase.
-    if (!narrow) {
+    if (!narrow && !priced) {
       return prefer(result, factor(body, raw, true, reserved));
     }
     return result;
@@ -218,7 +236,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     // indexing. A definition must never be used as evidence or as a slice.
     const compact = rows[0].startsWith("[tuh:dict ");
     if (compact) {
-      const lead = /^\[tuh:dict ([2-9]|1[0-6])\] /.exec(rows[0]);
+      const lead = /^\[tuh:dict ([1-9]|1[0-6])\] /.exec(rows[0]);
       if (!lead || rows.length <= Number(lead[1])) throw Error("Invalid dictionary");
       rows[0] = rows[0].slice(lead[0].length);
       for (let i = 0; i < Number(lead[1]); ++i) {
@@ -362,7 +380,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         if (/[\uD800-\uDBFF]/.test(line[a+n-1])) n--;
         if (n < minSpan || (best && n <= best.n) || /[\uDC00-\uDFFF]/.test(line[a]) ||
             /[\uD800-\uDBFF]/.test(line[a+n-1]) || pieces(line.slice(a,a+n)) < 14) return;
-        best = {a, n, label: (source ? "[src" : "[r") + id + ":" + (j+1) + "@" + (b+1) + "-" + (b+n) + "]"};
+        const extent = options.count && !b && n === row.length ? "" : "@" + (b+1) + "-" + (b+n);
+        best = {a, n, label: (source ? "[src" : "[r") + id + ":" + (j+1) + extent + "]"};
       }
       if (edges.left > 0) for (const [side, key] of keys(line).entries()) {
         for (const hit of wanted.get(key) || []) {
@@ -618,20 +637,20 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Keep one row per definition. This preserves [here:...] offsets and
   // avoids counting a fresh copy of the same long label on every row.
   // The final pipe makes trailing spaces visible. All earlier pipes are data.
-  function dictionary(body, raw) {
+  function dictionary(body, raw, single = false) {
     const rows = body.split("\n"), labels = [];
     for (const row of rows) {
       const m = /^\[tuh:literal (@[A-P]) = (.+)\]$/s.exec(row);
       if (!m) break;
       labels.push(m[1] + "=" + m[2] + "|");
     }
-    if (labels.length >= 2) {
+    if (labels.length >= 2 || (single && labels.length === 1)) {
       labels[0] = "[tuh:dict " + labels.length + "] " + labels[0];
       rows.splice(0, labels.length, ...labels);
       body = rows.join("\n");
       if (!/&[A-P]/.test(raw)) return body.replace(/@([A-P])/g, "&$1");
     }
-    // Single definitions retain the earlier spelling. Never interpret
+    // Legacy single definitions retain the earlier spelling. Never interpret
     // existing escapes, source annotations or diagnostics as aliases.
     return /%[A-P]/.test(raw) ? body : body.replace(/@([A-P])/g, "%$1");
   }
@@ -706,7 +725,25 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       id: r.id, body: r.sourceOnly ? "" : r.view || r.raw,
       original: r.sourceOnly || r.view ? r.raw : null
     }));
+    function render(view) {
+      if ([1, 2, 11, 12].includes(options.style)) {
+        const space = options.style % 10 === 1 ? "" : " ";
+        const shown = options.style >= 11 && view
+          ? view.replace(/^\[tuh:lines (\d+-\d+) width (\d+) (tab|space|:|-)\]$/gm,
+                         "[tuh:L$1 w$2 $3]") : view;
+        const head = "[read" + space + id;
+        const dict = view && /^\[tuh:dict (\d+)\] /.exec(view);
+        if (dict) {
+          const body = shown.slice(dict[0].length);
+          return head + " dict" + space + dict[1] + "] " +
+            (options.style >= 11 ? linkDictionary(body, history, +dict[1]) : body);
+        }
+        return head + "]\n" + (shown || raw);
+      }
+      return "[tuh:read " + id + "]\n" + (view || raw);
+    }
     let shorter;
+    const alternatives = new Set();
     if (binary) {
       shorter = preview(lines, id);
     } else {
@@ -715,6 +752,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const packed = packNumbers(lines);
       function best(rows) {
         const [whole, sliced] = abbreviate(rows, history);
+        if (options.count && options.style >= 11) {
+          alternatives.add(sliced);
+          alternatives.add(whole);
+        }
         const slicedView = layout(sliced, raw);
         if (whole === sliced) return slicedView;
         const winner = prefer(slicedView, layout(whole, raw));
@@ -740,8 +781,27 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
     }
-    if (!binary && shorter.startsWith("[tuh:literal ")) shorter = dictionary(shorter, raw);
-    const worthwhile = options.count ? options.count(shorter) < options.count(raw) :
+    function pricedDictionary(body) {
+      const standard = dictionary(body, raw);
+      if (!alternatives.size || !standard.startsWith("[tuh:literal ")) return standard;
+      const compact = dictionary(body, raw, true);
+      return options.count(render(compact)) <= options.count(render(standard)) ? compact : standard;
+    }
+    if (!binary && shorter.startsWith("[tuh:literal ")) shorter = pricedDictionary(shorter);
+    // Compare compact dictionaries after paying for the definitions.
+    // Try literal and cross-read forms without changing reference offsets.
+    if (alternatives.size) {
+      alternatives.add(raw);
+      let cost = options.count(render(shorter));
+      for (const body of alternatives) {
+        const result = factor(body, raw, false, null, true);
+        if (result === body) continue;
+        const candidate = pricedDictionary(localLayout(result));
+        const next = options.count(render(candidate));
+        if (next < cost) { shorter = candidate; cost = next; }
+      }
+    }
+    const worthwhile = options.count ? options.count(render(shorter)) < options.count(raw) :
       shorter.length + 24 < raw.length && (binary || pieces(shorter) + 8 < pieces(raw));
     const view = worthwhile ? shorter : null;
     if (binary && !view) return raw;
@@ -750,21 +810,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     store(key, { next: id + 1, reads, snapshot: snapshotId() });
     // Only the outgoing labels change. Store the canonical body so all
     // rows, slices, searches and old/new citations have the same offsets.
-    if ([1, 2, 11, 12].includes(options.style)) {
-      const space = options.style % 10 === 1 ? "" : " ";
-      const shown = options.style >= 11 && view
-        ? view.replace(/^\[tuh:lines (\d+-\d+) width (\d+) (tab|space|:|-)\]$/gm,
-                       "[tuh:L$1 w$2 $3]") : view;
-      const head = "[read" + space + id;
-      const dict = view && /^\[tuh:dict (\d+)\] /.exec(view);
-      if (dict) {
-        const body = shown.slice(dict[0].length);
-        return head + " dict" + space + dict[1] + "] " +
-          (options.style >= 11 ? linkDictionary(body, history, +dict[1]) : body);
-      }
-      return head + "]\n" + (shown || raw);
-    }
-    return "[tuh:read " + id + "]\n" + (view || raw);
+    return render(view);
   }
 
   // o200k_base never joins two whitespace-separated alphanumeric
@@ -871,7 +917,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   };
   show.canonical = value => {
     if (typeof value !== "string") throw new TypeError("Expected display text");
-    const expanded = value.replace(/^\[read( ?)([1-9]\d*)(?: dict\1([2-9]|1[0-6])\] |\]\n)/,
+    const expanded = value.replace(/^\[read( ?)([1-9]\d*)(?: dict\1([1-9]|1[0-6])\] |\]\n)/,
       (_, space, id, n) => "[tuh:read " + id + "]\n" + (n ? "[tuh:dict " + n + "] " : ""));
     if (expanded === value) return value;
     let body = expanded;
