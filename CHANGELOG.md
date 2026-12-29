@@ -1,5 +1,11 @@
 # Release history
 
+## [0.32.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.32.0)
+
+- Start the macOS worker alongside the foreground hook. Prime verified public ranks before the next scoring request.
+- Return a single matching literal assignment on eligible automatic file questions. Keep normal ranking for other questions.
+- [Speed controls](docs/speed-v032.md) and [fresh-session benchmark](benchmarks/v0.32.0/Benchmark.md).
+
 ## [0.31.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.31.0)
 
 - Add optional short-lived, profile-local workers for adaptive Bash hooks with cold fallback.

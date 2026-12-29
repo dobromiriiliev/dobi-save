@@ -2,22 +2,23 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.31.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.31.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.32.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.32.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-## What's new in v0.31.0
+## What's new in v0.32.0
 
-On one Mac, two optional settings cut median **local processing time** by more than 10× in paired replays against v0.30.0. These timings exclude model inference and shell execution. The full conversation can take longer if the model receives more text.
+**20.4% less time across the benchmark suite.** In 36 fresh sessions on one Mac, 18 runs of the same workloads took 153.79 seconds on v0.31.0 and 122.43 seconds on v0.32.0. The largest consistent gain came from focused questions about a single setting.
 
-| Local step | v0.30.0 | v0.31.0 | Median speedup |
+| Whole-task median | v0.31.0 | v0.32.0 | Speedup |
 | --- | ---: | ---: | ---: |
-| Codex Code Mode display | 18.154 ms | 1.777 ms | **10.22×** |
-| Claude Code Bash hook, direct launch | 30.656 ms | 2.524 ms | **12.15×** |
+| Codex, nine sessions per version | 9.24 s | 8.73 s | **1.06×** |
+| Claude Code with local Qwen, nine sessions per version | 5.94 s | 2.44 s | **2.44×** |
+| Both clients combined | 7.76 s | 5.25 s | **1.48×** |
 
-**Choose the tradeoff.** Use `--fast-hooks` to reuse a local worker in either client. Its output matched on all 300 comparisons. Other launch methods measured 1.58× and 7.76×. Add `--fast-display` for lower Codex latency if you can accept less compression. The faster display used **9.55% more tool-output tokens** on this sample. Both options are off by default.
+The macOS Bash worker can now start alongside the first hook and prepare its tokenizer before the next request. For eligible questions, automatic lookup can pass a single matching setting to the chat model without launching Ollama to rank excerpts. The focused question finished **5.66× faster** in Claude Code and **2.02× faster** in Codex. Single log reads were slower in both clients, and Claude Code also slowed down on four sequential reads.
 
-[Enable speed options](#optional-speed-settings) · [Benchmark details](#benchmarks) · [Worker privacy and rollback](docs/speed-v031.md) · [MCP catalog meter](docs/speed-v030.md)
+[See all six workloads](#benchmarks) · [Speed settings and privacy](docs/speed-v032.md) · [Enable fast hooks](#optional-speed-settings) · [MCP catalog meter](docs/speed-v030.md)
 
 | What you want | Where to start |
 | --- | --- |
@@ -31,7 +32,7 @@ On one Mac, two optional settings cut median **local processing time** by more t
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.31.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.31.0/SHA256SUMS) into the same folder. Verify the file before running it.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.32.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.32.0/SHA256SUMS) into the same folder. Verify the file before running it.
 
 ```sh
 grep '  dobi-save.pyz$' SHA256SUMS | shasum -a 256 -c -
@@ -59,6 +60,8 @@ python3 dobi-save.pyz status both
 For Codex, refresh the [desktop adapter](#codex-code-mode) or start with `python3 dobi-save.pyz codex`. Adaptive mode removes the legacy nested pre-hook so that only the display adapter handles nested reads. Restart the desktop app after upgrading. Review changed user hooks in both clients. Use `install both --no-adaptive` to return to the standard filter. Existing exclusions are retained. [Decision rules, raw mode and Claude print checks](docs/adaptive.md)
 
 ### Optional speed settings
+
+For a faster Bash worker with full Codex display scoring, use `--fast-hooks` alone on an adaptive install. Adding `--fast-display` trades compression for lower Codex processing time. The v0.31.0 display replay measured 9.55% more tool-output tokens with that option. [Worker privacy and rollback](docs/speed-v031.md)
 
 After preparing the adaptive vocabulary above, preview the commands and review the generated hooks. The worker needs a compiler at `/usr/bin/cc` and a private hook directory. Omit `--fast-display` to keep full Codex scoring on a first install, or use `--no-fast-display` to turn it off.
 
@@ -110,14 +113,14 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.31.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.32.0
 dobi-save install both
 dobi-save status both
 ```
 
 From a source checkout use `python3 -m token_harness` or run `python3 scripts/build_zipapp.py` and use `python3 dist/dobi-save.pyz`. The previous CLI name `token-use-harness` still works.
 
-**Upgrading to v0.31.0**
+**Upgrading to v0.32.0**
 
 1. Use the new application for `install both --dry-run`, then `install both`. Existing exclusions are preserved. If you use [automatic lookup](#automatic-file-questions), repeat `ollama auto both` with your existing model options. If you use the [desktop adapter](#codex-code-mode), refresh it separately.
 2. Review the refreshed Bash `PostToolUse` hook and, if enabled, `UserPromptSubmit` in each client. Trust the exact commands you reviewed in Codex. If you already enabled the macOS desktop adapter, run `python3 dobi-save.pyz desktop install --stage-only` to refresh its files. Fully quit and reopen the clients.
@@ -139,6 +142,8 @@ On macOS or Linux, the optional prompt hook can select lines from **one file** w
 | In `bridge.ts#L148`, which scheduler handles the queue? | Line 148 plus up to two eligible lines on each side |
 | Explain `engine.py:148:9` | Line 148 in the named file |
 | Explain the retry queue in `worker.ts`. | Lines matching the question in the named file |
+
+For example, “What is the retry queue color in `worker.py`?” can return the source line `retry_queue_color = "amber-372"` directly. This shortcut requires a unique multiword setting and a short literal assignment in a supported file. Ambiguous questions keep the standard ranking path. Set `DOBI_SAVE_DIRECT=0` before launching the client to disable just this shortcut. [Eligibility and limits](docs/speed-v032.md)
 
 The three implicit filenames refer only to the working directory. Dobi Save leaves native `@file` attachments to the client. [Lookup rules and exclusions](docs/local.md#what-triggers-a-read)
 
@@ -166,7 +171,7 @@ Set `DOBI_SAVE_AUTO=0` before launching a client to pause automatic context and 
 
 ### Automatic model selection
 
-Omit `--model` when you have all three tags below. Dobi Save selects one model for each eligible lookup. Logs take precedence.
+Omit `--model` when you have all three tags below. When a lookup needs ranking, Dobi Save selects one model. Logs take precedence.
 
 | Request | Model |
 | --- | --- |
@@ -249,6 +254,25 @@ Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`.
 Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
 
 ## Benchmarks
+
+### v0.32.0 whole-task speed compared with v0.31.0
+
+We timed client startup through the final answer on generated tasks. Each row represents three pairs of fresh sessions with alternating version order. Codex used gpt-6.3-astra in Code Mode. Claude Code used local `qwen4:latest`. The lookup cache was disabled for this comparison. Results may differ with cached lookups, hosted Claude or other task mixes.
+
+| Client and workload | v0.31.0 median | v0.32.0 median | Change in time |
+| --- | ---: | ---: | ---: |
+| Codex, focused setting | 8.73 s | 4.33 s | 50.4% less |
+| Codex, single log read | 7.03 s | 8.73 s | 24.2% more |
+| Codex, four sequential reads | 17.49 s | 15.21 s | 13.0% less |
+| Claude Code, focused setting | 7.35 s | 1.30 s | 82.3% less |
+| Claude Code, single log read | 2.22 s | 2.44 s | 9.6% more |
+| Claude Code, four sequential reads | 6.83 s | 9.18 s | 34.5% more |
+
+Twelve of 18 pairs finished sooner. The fastest individual pair was one Claude Code lookup at 11.44×. The combined median improved 1.48×. On the four-read task Claude Code reported longer model calls while its median Bash hook stayed at 7.5 ms. All answers contained the required fields. In one run per version Qwen also mistook a display reference for original file text.
+
+In a separate ten-pair direct hook test, the median first call fell from 72.45 to 67.09 ms and the next scored call fell from 16.47 to 4.54 ms. Later warm calls were around 2 ms in both versions. These hook timings exclude the chat model and client.
+
+[Full benchmark](benchmarks/v0.32.0/Benchmark.md) · [36 session timings](benchmarks/v0.32.0/Runs.csv) · [Worker timings](benchmarks/v0.32.0/HookTiming.csv) · [Run the worker test](benchmarks/v0.32.0/hook_latency.py)
 
 ### v0.31.0 speed compared with v0.30.0
 

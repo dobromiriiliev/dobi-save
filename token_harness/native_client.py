@@ -14,6 +14,8 @@ CLIENT = rb"""
 #include <arpa/inet.h>
 #include <signal.h>
 #include <string.h>
+#include <spawn.h>
+#include <fcntl.h>
 
 #define MAX_EVENT (2*1024*1024)
 static unsigned char buf[MAX_EVENT+6];
@@ -29,6 +31,46 @@ static int sendall(int fd, const unsigned char *p, size_t n) {
         n-=k; p+=k;
     }
     return 1;
+}
+/* Start the isolated peer alongside the cold Python call. On systems
+ * without atomic descriptor isolation, retain the Python launcher. */
+static int start_peer(char **args, int n, char *path) {
+#if defined(__APPLE__) && defined(POSIX_SPAWN_CLOEXEC_DEFAULT) && defined(POSIX_SPAWN_SETSID)
+    extern char **environ;
+    static const char *keys[]={"HOME=","TMPDIR=","TMP=","TEMP=",
+        "TIKTOKEN_CACHE_DIR=","DATA_GYM_CACHE_DIR=",NULL};
+    char *env[sizeof(keys)/sizeof(keys[0])]={0};
+    size_t count=0;
+    for (int i=0; keys[i]; i++) {
+        for (char **v=environ; *v; v++) {
+            if (!strncmp(*v,keys[i],strlen(keys[i]))) {
+                env[count++]=*v;
+                break;
+            }
+        }
+    }
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t actions;
+    if (posix_spawnattr_init(&attr)) return 0;
+    if (posix_spawn_file_actions_init(&actions)) {
+        posix_spawnattr_destroy(&attr);
+        return 0;
+    }
+    pid_t pid;
+    args[n]="--worker";
+    args[n+1]=path;
+    int ok=!posix_spawnattr_setflags(&attr,POSIX_SPAWN_CLOEXEC_DEFAULT|POSIX_SPAWN_SETSID)
+        && !posix_spawn_file_actions_addopen(&actions,0,"/dev/null",O_RDONLY,0)
+        && !posix_spawn_file_actions_addopen(&actions,1,"/dev/null",O_WRONLY,0)
+        && !posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0)
+        && !posix_spawn(&pid,args[0],&actions,&attr,args,env);
+    args[n]=args[n+1]=NULL;
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attr);
+    return ok;
+#else
+    return 0;
+#endif
 }
 int main(int argc, char **argv) {
     if (argc<9) return 0;
@@ -49,10 +91,10 @@ int main(int argc, char **argv) {
     if (!priv || fd<0 || lstat(path,&st) || !S_ISSOCK(st.st_mode) ||
         st.st_uid!=getuid() || connect(fd,(struct sockaddr *)&addr,sizeof(addr))) {
         if (fd>=0) close(fd);
-        char **args=calloc(argc,sizeof(char *));
+        char **args=calloc(argc+1,sizeof(char *));
         if (!args) return 0;
         memcpy(args,argv+2,(argc-2)*sizeof(char *));
-        if (priv) args[argc-2]="--start-worker";
+        if (priv && !start_peer(args,argc-2,argv[1])) args[argc-2]="--start-worker";
         execv(args[0],args);
         return 0;
     }

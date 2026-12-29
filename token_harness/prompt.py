@@ -201,6 +201,58 @@ def project_file(cwd, name):
         os.close(fd)
 
 
+def direct_setting(name, query, value, omit):
+    """Resolve a single literal declaration, never interpret file contents."""
+    if (Path(name).suffix.lower() not in {".py", ".log", ".out", ".txt"}
+            or omit or len(value) > 65536 or os.getenv("DOBI_SAVE_DIRECT") == "0"):
+        return None
+    question = re.fullmatch(
+        r"what is (?:the )?(?:value of )?`?([a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*){0,5})`? "
+        r"(?:in|from) `?" + re.escape(name) + r"`?\??", query, re.I | re.ASCII)
+    if not question:
+        return None
+
+    def words(text):
+        return re.sub(r"([a-z])([A-Z])", r"\1 \2", text).lower().replace("_", " ").split()
+
+    target = words(question[1])
+    if len(target) < 2 or len(target) > 8:
+        return None
+    rows = value.splitlines(keepends=True)
+    if len(rows) > 8192 or any(local.ALERT.search(row) for row in rows):
+        return None
+    # Require a single occurrence even in comments or strings. Do not let
+    # a second, differently styled name silently win a case-folded match.
+    candidates = [(i, key) for i, row in enumerate(rows)
+                  for key in re.findall(r"\b[A-Za-z]\w*\b", row) if words(key) == target]
+    if len(candidates) != 1:
+        return None
+    index, symbol = candidates[0]
+    row = rows[index].rstrip("\r\n")
+    if len(row.encode()) > 256 or not re.fullmatch(
+            r"(?:export )?(?:(?:const|let|var) )?" + re.escape(symbol)
+            + r"""[ \t]*=[ \t]*(?:[+-]?\d+(?:\.\d+)?|true|false|True|False|"""
+              r""""[\w./ -]{1,100}"|'[\w./ -]{1,100}');?[ \t]*""", row):
+        return None
+    suffix = Path(name).suffix.lower()
+    if suffix == ".py":
+        # Validate real module-level assignments, excluding examples in
+        # comments, triple-quoted strings and nested or conditional blocks.
+        import ast
+        import warnings
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                tree = ast.parse(value)
+        except (ValueError, SyntaxError, RecursionError):
+            return None
+        if not any(isinstance(n, ast.Assign) and n.lineno == n.end_lineno == index + 1
+                   and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                   and n.targets[0].id == symbol for n in tree.body):
+            return None
+    return f"[tuh:local excerpt via literal match, line {index + 1}/{len(rows)}]\n" + rows[index]
+
+
 def lookup(event, binary, override=""):
     if (event.get("hook_event_name") != EVENT or event.get("agent_id")
             or event.get("subagent_id") or os.environ.get("DOBI_SAVE_AUTO") == "0"):
@@ -253,8 +305,10 @@ def lookup(event, binary, override=""):
     ceiling = 1200 if failure or anchor else (1800 if source else LIMIT)
     half = len(value.encode()) // 2
     budget = min(ceiling, half - 320)
-    excerpt = local.select(value, query, budget, (), rank, label=f" via {tag}",
-                           omit=omit, source=source, anchor=anchor, focused=True, require_terms=required)
+    excerpt = direct_setting(name, query, value, omit) if required else None
+    if excerpt is None:
+        excerpt = local.select(value, query, budget, (), rank, label=f" via {tag}",
+                               omit=omit, source=source, anchor=anchor, focused=True, require_terms=required)
     if excerpt is None or len(excerpt.encode()) > half:
         return None
     # Block injection of raw role delimiters. Never include model-generated prose.

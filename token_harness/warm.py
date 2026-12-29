@@ -9,6 +9,9 @@ def worker_main():
     from pathlib import Path
 
     path = Path(sys.argv.pop())
+    if str(path) != WORKER_PATH:  # noqa: F821
+        return
+    os.chdir("/")
     folder = path.parent
     st = folder.lstat()
     if (not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid()
@@ -23,6 +26,13 @@ def worker_main():
         server.bind(str(path))
         try:
             server.listen(8)
+            # Prime only public verified data while the separate cold hook
+            # finishes. Missing caches remain retryable on later requests.
+            if (folder / INDEX_NAME).is_file():  # noqa: F821
+                try:
+                    worker_count()
+                except (OSError, ValueError, ImportError):
+                    pass
             server.settimeout(90)
             while True:
                 try:
