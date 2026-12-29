@@ -1,0 +1,151 @@
+{
+  "Codex": {
+    "clean": {
+      "total": 2435680,
+      "input": 2415970,
+      "cached": 2073737,
+      "uncached": 342233,
+      "output": 19710,
+      "seconds": 1003.515458,
+      "passed": 967,
+      "api_usd": 4.3557588,
+      "tools": 100,
+      "timeouts": 0,
+      "first_passed": 967,
+      "including_timeouts": 1003.515458,
+      "median": 9.865448,
+      "p95": 12.712416949999998,
+      "tokens_per_pass": 2518.8004136504655
+    },
+    "v0.32.0": {
+      "total": 2438580,
+      "input": 2419154,
+      "cached": 2073790,
+      "uncached": 345364,
+      "output": 19426,
+      "seconds": 1063.906721,
+      "passed": 973,
+      "api_usd": 4.369468,
+      "tools": 100,
+      "timeouts": 0,
+      "first_passed": 973,
+      "including_timeouts": 1063.906721,
+      "median": 10.324335999999999,
+      "p95": 14.0870679,
+      "tokens_per_pass": 2506.2487153134634
+    },
+    "pairs": {
+      "lower_total": 47,
+      "lower_seconds": 42,
+      "lower_output": 51,
+      "both": 965,
+      "clean_only": 2,
+      "optimized_only": 8,
+      "neither": 25
+    },
+    "changes": {
+      "total": {
+        "value": 0.11906325954147423,
+        "low": -0.05881943037000736,
+        "high": 0.29753709574472537
+      },
+      "seconds": {
+        "value": 6.017970377891291,
+        "low": 2.0030848930833156,
+        "high": 10.433830420158852
+      },
+      "passed": {
+        "value": 0.6,
+        "low": 0.0,
+        "high": 1.2
+      },
+      "first_passed": {
+        "value": 0.6,
+        "low": 0.0,
+        "high": 1.2
+      },
+      "including_timeouts": {
+        "value": 6.017970377891291,
+        "low": 2.0030848930833156,
+        "high": 10.433830420158852
+      },
+      "api_usd": {
+        "value": 0.3147373541436682,
+        "low": -4.444820995042901,
+        "high": 5.398154698800931
+      }
+    }
+  },
+  "Claude Code": {
+    "clean": {
+      "total": 876484,
+      "input": 704225,
+      "cached": 560420,
+      "uncached": 143805,
+      "output": 172259,
+      "seconds": 1352.33289,
+      "passed": 860,
+      "api_usd": 0,
+      "tools": 105,
+      "timeouts": 2,
+      "first_passed": 838,
+      "including_timeouts": 1652.33289,
+      "median": 4.054346499999999,
+      "p95": 54.035288899999976,
+      "tokens_per_pass": 1019.1674418604651
+    },
+    "v0.32.0": {
+      "total": 893242,
+      "input": 698832,
+      "cached": 554317,
+      "uncached": 144515,
+      "output": 194410,
+      "seconds": 1607.165027,
+      "passed": 896,
+      "api_usd": 0,
+      "tools": 105,
+      "timeouts": 8,
+      "first_passed": 844,
+      "including_timeouts": 2807.165027,
+      "median": 6.241681,
+      "p95": 67.56020079999998,
+      "tokens_per_pass": 996.921875
+    },
+    "pairs": {
+      "lower_total": 42,
+      "lower_seconds": 31,
+      "lower_output": 41,
+      "both": 822,
+      "clean_only": 38,
+      "optimized_only": 74,
+      "neither": 66
+    },
+    "changes": {
+      "total": {
+        "value": 1.9119573203846274,
+        "low": -11.229163971917172,
+        "high": 15.508820457039588
+      },
+      "seconds": {
+        "value": 18.84389109252531,
+        "low": -28.10550772307082,
+        "high": 106.43469648036285
+      },
+      "passed": {
+        "value": 3.6,
+        "low": 1.4,
+        "high": 6.0
+      },
+      "first_passed": {
+        "value": 0.6,
+        "low": -3.9,
+        "high": 5.0
+      },
+      "including_timeouts": {
+        "value": 69.89100949264528,
+        "low": 6.927091002984527,
+        "high": 171.42639690377104
+      }
+    }
+  }
+}

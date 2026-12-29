@@ -6,6 +6,8 @@
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
+**Clean setup comparison** · On [1,000 Python repairs](benchmarks/v0.32.0/repairs/), v0.32.0 used slightly more tokens and took longer in both clients. The speed results below compare two versions of Dobi Save on a different workload.
+
 ## What's new in v0.32.0
 
 **20.4% less time across the benchmark suite.** In 36 fresh sessions on one Mac, 18 runs of the same workloads took 153.79 seconds on v0.31.0 and 122.43 seconds on v0.32.0. The largest consistent gain came from focused questions about a single setting.
@@ -254,6 +256,21 @@ Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`.
 Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
 
 ## Benchmarks
+
+### v0.32.0 compared with clean client profiles
+
+We graded the same 1,000 Python expression repairs in each configuration, ten per fresh session. Both arms used the same models and a short file read. The clean profiles loaded no Dobi Save, Lens, personal hooks or project guidance.
+
+| Client | Setup | Total tokens | Completed session time | Median | Repairs passed | Model API cost |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Codex | Clean | 2,435,680 | 1,003.5 s | 9.87 s | 967/1,000 | $4.36 est. |
+| Codex | v0.32.0 | 2,438,580 | 1,063.9 s | 10.32 s | 973/1,000 | $4.37 est. |
+| Claude Code + local Qwen | Clean | 876,484 | 1,352.3 s | 4.05 s | 860/1,000 | $0 |
+| Claude Code + local Qwen | v0.32.0 | 893,242 | 1,607.2 s | 6.24 s | 896/1,000 | $0 |
+
+Neither client saved total tokens on these short repairs. Codex prices are API equivalents. Local Qwen incurred no API charge and hardware costs are excluded. Ten interrupted Claude Code attempts returned no token counters. Including their time limits, clean took 1,652.3 s and v0.32.0 took 2,807.2 s. With a 150-second first-attempt cutoff, Claude Code passed 838 repairs clean and 844 with Dobi Save. These figures do not measure hosted Claude or long sessions with repeated reads.
+
+[Full results and uncertainty](benchmarks/v0.32.0/repairs/) · [400 sessions](benchmarks/v0.32.0/repairs/sessions.csv) · [4,000 grades](benchmarks/v0.32.0/repairs/grades.csv) · [Reproduction guide](benchmarks/v0.32.0/repairs/REPRODUCE.md)
 
 ### v0.32.0 whole-task speed compared with v0.31.0
 
