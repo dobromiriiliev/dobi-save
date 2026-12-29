@@ -66,6 +66,9 @@ def _statements(path, tree):
                 current.writes.add(node.id)
             elif isinstance(node.ctx, ast.Load):
                 current.reads.add(node.id)
+            return  # The sole child is the context already handled above.
+        elif isinstance(node, ast.Constant):
+            return
         elif isinstance(node, ast.arg):
             current.writes.add(node.arg)
         elif isinstance(node, ast.Attribute):
@@ -78,6 +81,7 @@ def _statements(path, tree):
         elif isinstance(node, ast.alias):
             current.imports.add(node.name)
             current.writes.add(node.asname or node.name.split(".")[0])
+            return
         for child in ast.iter_child_nodes(node):
             yield from visit(child, current, owner)
 
@@ -125,13 +129,20 @@ def _rank(statements, symbol):
             hits.append((*match, stmt))
     if not hits:
         raise ValueError(f"no identifier match for {symbol}")
-    edges = _graph(statements)
     hits.sort(key=lambda item: item[0])
+    # Emit all direct matches before paying for a dependency graph. A full
+    # byte budget or an all-match file needs no further traversal.
+    for _, reason, stmt in hits:
+        yield 0, reason, stmt
+    if len(hits) == len(statements):
+        return
+    edges = _graph(statements)
     seen = {stmt for _, _, stmt in hits}
     queue = deque((0, reason, stmt) for _, reason, stmt in hits)
     while queue:
         depth, reason, stmt = queue.popleft()
-        yield depth, reason, stmt
+        if depth:
+            yield depth, reason, stmt
         if depth < 3:
             for other, relation in edges[stmt].items():
                 if other not in seen:
@@ -161,7 +172,7 @@ def retrieve(symbol, files, *, limit_bytes=4096):
 
     output, covered = [], defaultdict(set)
     for depth, reason, stmt in _rank(statements, symbol):
-        if not limit_bytes or (depth and not output):
+        if depth and not output:
             break
         path = stmt.path
         start, end = stmt.bounds()
@@ -177,6 +188,8 @@ def retrieve(symbol, files, *, limit_bytes=4096):
             output.append(block)
             covered[path].update(span)
             limit_bytes -= size
+            if not limit_bytes:
+                break
     if not output:
         raise ValueError("no complete match fits, increase --limit-bytes")
     return "".join(output)

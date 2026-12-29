@@ -1,8 +1,23 @@
 // Optional Code Mode display adapter. Only pass final, visible results here.
 // Supply a distinct storage scope per session. Never wrap a parser or a pipe.
+// Only the injected tokenizer opts in. Caller-supplied counters keep
+// their original argument list, receiver and evaluation order.
+const boundedCounts = new WeakMap();
 function createDisplay({ load, store, text }, scope, options = {}) {
   if (typeof scope !== "string" || !scope) throw new Error("A session scope is required");
   const key = "tuh/display/v2/" + scope;
+  const countBelow = boundedCounts.get(options.count);
+  function priceBelow(value, best) {
+    return countBelow ? countBelow(value, best) : options.count(value);
+  }
+  function cheaper(candidate, baseline) {
+    if (!countBelow) return options.count(candidate) < options.count(baseline);
+    const best = options.count(baseline);
+    return countBelow(candidate, best) < best;
+  }
+  function firstWins(a, b) {
+    return countBelow ? !cheaper(b, a) : options.count(a) <= options.count(b);
+  }
   const skips = new Set([...(options.skip || []), "read-excerpts", "lens-read", "token-lens"]);
   // Count raw and rendered text together, in UTF-16 code units.
   const maxReads = 384, limit = 3072 * 1024;
@@ -22,14 +37,64 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     /^(?:Warning: truncated output|Total output lines:)/.test(row) ||
     /…[0-9]+ tokens truncated…/.test(row);
 
-  // Factor repeated phrases only after cross-read matching. A definition
-  // belongs to this display alone. It never covers a warning or a reference.
-  function factor(body, raw, narrow = false, reserved = null, priced = false) {
-    if (body.length < (priced ? 96 : 512) || alias.test(raw)) return body;
-    const rows = body.split("\n");
-    const keep = rows.map((row, i) => reserved?.has(i) || protectedRow(row));
+  // White-space and punctuation must match exactly across the run.
+  // The existing row decoder accepts literal fields, including leading zeroes.
+  function fieldRows(body, raw) {
+    const lines = body.split("\n"), out = [];
+    const groups = new Map();
+    const fields = /[\p{L}\p{M}\p{N}_]+/gu;
+    function parse(line, i) {
+      if (line.length < 12 || line.length > 2048 || /[#\r]/.test(line) ||
+          protectedRow(line) || alias.test(line)) return null;
+      const values = line.match(fields);
+      if (!values || values.length > 64) return null;
+      const shape = line.replace(fields, "#");
+      if (!groups.has(shape)) groups.set(shape, []);
+      groups.get(shape).push({i,values});
+      return {values, shape};
+    }
+    let next = parse(lines[0],0);
+    for (let i = 0; i < lines.length;) {
+      const first = next, start = i++;
+      next = i < lines.length && parse(lines[i],i);
+      if (!first || !next || first.shape !== next.shape) { out.push(lines[start]); continue; }
+      const rows = [first.values];
+      while (next && first.shape === next.shape && rows.length < 96) {
+        rows.push(next.values);
+        next = ++i < lines.length && parse(lines[i],i);
+      }
+      if (rows.length >= 3) {
+        const variable = first.values.map((v,j) => rows.some(row => row[j] !== v));
+        const parts = first.shape.split("#");
+        const pattern = first.values.reduce((a,v,j) => a + (variable[j] ? "#" : v) + parts[j+1],parts[0]);
+        if (pattern.includes("#") && pattern.length >= 10) {
+          const values = rows.map(row => row.filter((_,j) => variable[j]).join("|"));
+          const group = ["[tuh:rows " + rows.length + "] " + pattern, ...values];
+          if (cheaper(group.join("\n"), lines.slice(start,i).join("\n"))) {
+            out.push(...group);
+            continue;
+          }
+        }
+      }
+      out.push(...lines.slice(start,i));
+    }
+    const consecutive = out.length === lines.length ? body : abbreviate(out);
+    // Reuse the parsed columns across gaps. Place definitions before the
+    // rows so a reader can expand each occurrence in one pass.
+    if (/~[A-P]/.test(raw)) return consecutive;
+    const scattered = templates(body,lines,groups,true);
+    if (scattered === body) return consecutive;
+    const packed = abbreviate(scattered.split("\n"));
+    return prefer(consecutive, packed);
+  }
+
+  // The priced pass uses exactly the same wide windows as the first pass.
+  // This map belongs to one staged adaptive display.
+  const frequencies = new Map();
+  const scored = new Map();
+  function sortedWindows(rows, keep) {
     const windows = [];
-    const width = narrow ? 64 : 256;
+    const width = 256;
     // Try the separator itself as well as the field after it. This catches
     // recurring syntax around a changing value in code or a structured log.
     // Bound extra starts separately so dense rows cannot starve later rows.
@@ -52,15 +117,31 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         }
       }
     }
-    windows.sort();
+    return windows.sort();
+  }
+
+  function collect(sorted, narrow) {
+    // Truncation preserves lexicographic order and all duplicate votes.
+    // Narrow windows have the exact same start positions and budgets.
+    const width = narrow ? 64 : 256;
+    const windows = sorted;
+    // Cutting sorted windows to a common width preserves order. Reuse
+    // adjacent prefix lengths from the full pass, without slicing again.
+    const cached = sorted.prefix;
+    const prefix = sorted.prefix ??= new Uint16Array(windows.length);
     // All windows sharing a prefix are contiguous. Close each prefix at
     // the end of its interval, counting duplicates AND longer variants.
     const votes = new Map(), stack = [];
     for (let i = 1; i <= windows.length; i++) {
       const a = windows[i-1], b = windows[i] || "";
-      let n = 0;
-      if (a === b) n = a.length;
-      else while (n < a.length && a[n] === b[n]) n++;
+      let n;
+      if (!narrow || !cached) {
+        n = 0;
+        if (a === b) n = a.length;
+        else while (n < a.length && a[n] === b[n]) n++;
+        prefix[i-1] = n;
+        n = Math.min(n,width);
+      } else n = Math.min(width,prefix[i-1]);
       let first = i - 1;
       while (stack.length && stack[stack.length-1].n > n) {
         const entry = stack.pop();
@@ -69,7 +150,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         if (entry.trim) key = key.replace(/[\p{L}\p{N}_]+$/u, "");
         // A shared prefix may end midway through a numeric field. Keep
         // its sign and digits together, including leading zeroes.
-        if (/\d/.test(a[entry.n])) key = key.replace(/[-+]?[.\d]*$/, "");
+        if (entry.n < width && /\d/.test(a[entry.n])) key = key.replace(/[-+]?[.\d]*$/, "");
         // Keep shared padding, including a trailing space before a field.
         // Never include the CR of a CRLF line ending in the definition.
         key = key.replace(/\r$/, "");
@@ -85,6 +166,22 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
     }
 
+    return votes;
+  }
+
+  // Factor repeated phrases only after cross-read matching. A definition
+  // belongs to this display alone. It never covers a warning or a reference.
+  function factor(body, raw, narrow = false, reserved = null, priced = false, sorted = null) {
+    if (body.length < (priced ? 96 : 512) || alias.test(raw)) return body;
+    const rows = body.split("\n");
+    const keep = rows.map((row, i) => reserved?.has(i) || protectedRow(row));
+    const reusable = !narrow && !reserved && options.adaptive === false && options.count;
+    let votes = reusable && frequencies.get(body);
+    if (!votes) {
+      sorted ??= sortedWindows(rows,keep);
+      votes = collect(sorted,narrow);
+      if (reusable && !priced && frequencies.size < 6) frequencies.set(body,votes);
+    }
     const label = (name, key) => "[tuh:literal " + name + " = " + key + "]\n";
     const choices = [];
     // A compact entry costs a few delimiters plus its share of the
@@ -92,12 +189,21 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     // that a simple count of punctuation and word runs misses.
     const aliasCost = 1.5, headerCost = 6;
     for (const [key, count] of votes) {
-      // Adjacent punctuation often shares a token. Discount it in pairs.
-      const cost = pieces(key) - (key.match(/[^\s\p{L}\p{N}]{2}/gu) || []).length;
-      const perCopy = cost - aliasCost + (key.match(/[a-z]{9,}|[a-z][A-Z]| {4,}/g) || []).length;
-      const overhead = cost + headerCost;
-      const net = perCopy * count - overhead;
       const units = (key.length - 2) * count - label("@A", key).length;
+      if (units < (priced ? -8 : 8)) continue;
+      // Identical literal keys occur in wide, narrow and priced passes.
+      // Only the vote count changes. Bound this cache to one display.
+      let score = scored.get(key);
+      if (!score) {
+        const cost = pieces(key) - (key.match(/[^\s\p{L}\p{N}]{2}/gu) || []).length;
+        score = {
+          perCopy: cost - aliasCost + (key.match(/[a-z]{9,}|[a-z][A-Z]| {4,}/g) || []).length,
+          overhead: cost + headerCost
+        };
+        if (scored.size < 8192) scored.set(key,score);
+      }
+      const {perCopy,overhead} = score;
+      const net = perCopy * count - overhead;
       if ((net > 0 && units >= 8) || (priced && units >= -8 && count >= 2)) {
         choices.push({key, perCopy, overhead, gain: narrow ? units : 24 * net + units});
       }
@@ -150,7 +256,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const result = header + out;
     // Long candidates can crowd out a shorter, more frequent phrase.
     if (!narrow && !priced) {
-      return prefer(result, factor(body, raw, true, reserved));
+      return prefer(result, factor(body, raw, true, reserved, false, sorted));
     }
     return result;
   }
@@ -316,8 +422,16 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     // Winnow Gear-style hashes of 16 UTF-16 units. Shifting twice per
     // unit forgets the preceding text after 16 steps. Select the rightmost
     // minimum per 16-hash window, even when offsets differ between reads.
-    const ring = new Uint32Array(16);
-    function anchors(line, visit) {
+    // Allocate only when a complete window exists. A bucket is 1 for a
+    // query seed and 2 once history has a candidate. Collisions only add
+    // probes. Matching still requires the full key and exact comparisons.
+    let ring, seeds;
+    function anchors(line, visit, filter = 0) {
+      if (line.length < 31) return;
+      if (!ring) {
+        ring = new Uint32Array(16);
+        seeds = new Uint8Array(65536);
+      }
       let hash = 0, at = -1, min;
       for (let i = 0; i < line.length; i++) {
         hash = ((hash << 2) + Math.imul(line.charCodeAt(i), 0x9e3779b1)) >>> 0;
@@ -333,6 +447,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
           min = hash;
           at = i;
         } else continue;
+        if (filter && seeds[min & 65535] < filter) continue;
         if (visit(min, at-15) === false) break;
       }
     }
@@ -340,7 +455,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       if (!eligible(line)) continue;
       for (const k of keys(line)) if (k.length === 24) wanted.set(k, []);
       if (interior.size < 8192) anchors(line, hash => {
-        if (!interior.has(hash)) interior.set(hash, []);
+        seeds[hash & 65535] = 1;
+        interior.set(hash, null);
         return interior.size < 8192;
       });
     }
@@ -349,23 +465,40 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     const maxSeeds = 32768;
     let scan = 1048576, slots = maxSeeds;
     const edges = {left:720000}, shifted = {left:960000};
+    // Negative hits stay valid for the current slice search. Still charge
+    // every eligible row against the scan limit, including repeated misses.
+    const misses = new Set();
     function save(id, row, j, expanded, source) {
       if (!wanted.size || row.length < minSpan || expanded?.has(j)) return;
       const index = slots && row.length <= scan;
-      const lists = keys(row).map(k => wanted.get(k));
-      if (!index && !lists.some(Boolean)) return;
+      if (misses.has(row)) {
+        if (index) scan -= row.length;
+        return;
+      }
+      const first = wanted.get(row.trimStart().slice(0,24));
+      const last = wanted.get(row.trimEnd().slice(-24));
+      if (!index && !first && !last) return;
       if (!eligible(row)) return;
       const hit = {id, row, j, source};
-      for (const list of lists) if (list && list.length < 24) list.push(hit);
+      if (first && first.length < 24) first.push(hit);
+      if (last && last.length < 24) last.push(hit);
       if (!index) return;
       scan -= row.length;
+      if (row.length < 31 || !interior.size) return;
+      let matched = false;
       anchors(row, (hash, b) => {
-        const list = interior.get(hash);
+        let list = interior.get(hash);
+        if (list === null) {
+          interior.set(hash, list = []);
+          seeds[hash & 65535] = 2;
+        }
         if (list && list.length < 12 && list[list.length-1]?.hit !== hit) {
+          matched = true;
           list.push({hit, b});
           return --slots > 0;
         }
-      });
+      }, 1);
+      if (!matched && !first && !last && misses.size < 8192) misses.add(row);
     }
     function shorten(line, depth = 0) {
       if (!wanted.size || !eligible(line)) return line;
@@ -398,7 +531,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
             consider(hit, a, b, shifted, 16);
             if (--tries <= 0 || shifted.left <= 0) return false;
           }
-        });
+        }, 2);
       }
       if (!best) return line;
       // Search the two disjoint remainders independently. Three levels
@@ -546,7 +679,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Balance length with an estimate of token count. Most of the first
   // five % aliases fit in one piece. Layout still uses @ until finalized.
   function prefer(a, b) {
-    if (options.count) return options.count(a) <= options.count(b) ? a : b;
+    if (options.count) return firstWins(a, b) ? a : b;
     const cost = value => 4 * (pieces(value) - (value.match(/[^\s\p{L}\p{N}]{2}|@[A-E]/gu) || []).length) + value.length;
     return cost(a) <= cost(b) ? a : b;
   }
@@ -564,9 +697,14 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push({i, values});
     }
+    return templates(body,lines,groups,false);
+  }
+
+  function templates(body, lines, groups, mixed) {
     const choices = [];
     for (const [key, group] of groups) {
       if (group.length < 3) continue;
+      if (mixed && group.at(-1).i - group[0].i === group.length - 1) continue;
       const parts = key.split("#");
       const fixed = group[0].values.map((val, j) => group.every(r => r.values[j] === val));
       let pattern = parts[0];
@@ -576,7 +714,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       if (!pattern.includes("#")) continue;
       const rows = group.map(r => r.values.filter((v,j) => !fixed[j]).join("|"));
       const old = group.map(r => lines[r.i]).join("\n"), packed = rows.join("\n~A");
-      const gain = pieces(old) - pieces(packed) - pieces(pattern) - 12;
+      const gain = mixed ? options.count(old) - options.count("[tuh:template ~A = " + pattern + "]\n~A" + packed)
+                         : pieces(old) - pieces(packed) - pieces(pattern) - 12;
       if (gain >= 7 && old.length > packed.length + pattern.length + 40) {
         choices.push({pattern, rows, group, gain});
       }
@@ -742,8 +881,17 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       }
       return "[tuh:read " + id + "]\n" + (view || raw);
     }
+    // Local memoization only. Never retain a command across display calls.
+    const layouts = new Map();
+    function cachedLayout(body) {
+      if (!layouts.has(body)) layouts.set(body,layout(body,raw));
+      const view = layouts.get(body);
+      if (view.startsWith("[tuh:literal ")) finalists.add(view);
+      return view;
+    }
     let shorter;
     const alternatives = new Set();
+    const finalists = new Set();
     if (binary) {
       shorter = preview(lines, id);
     } else {
@@ -756,9 +904,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
           alternatives.add(sliced);
           alternatives.add(whole);
         }
-        const slicedView = layout(sliced, raw);
+        const slicedView = cachedLayout(sliced);
         if (whole === sliced) return slicedView;
-        const winner = prefer(slicedView, layout(whole, raw));
+        const winner = prefer(slicedView, cachedLayout(whole));
         // A marginal slice can keep the rest of its row out of a local
         // dictionary. Try one hybrid using the strongest slices only.
         // Both candidates have identical row counts until layout runs.
@@ -772,12 +920,12 @@ function createDisplay({ load, store, text }, scope, options = {}) {
             edits[i] = original[i];
           }
         }
-        return retained && reverted ? prefer(winner, layout(edits.join("\n"), raw)) : winner;
+        return retained && reverted ? prefer(winner, cachedLayout(edits.join("\n"))) : winner;
       }
       shorter = best(packed);
       if (options.count && history.length) {
         // A partial cross-read match can displace a much cheaper local template.
-        shorter = prefer(shorter, layout(packed.join("\n"), raw));
+        shorter = prefer(shorter, cachedLayout(packed.join("\n")));
       }
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
     }
@@ -785,7 +933,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       const standard = dictionary(body, raw);
       if (!alternatives.size || !standard.startsWith("[tuh:literal ")) return standard;
       const compact = dictionary(body, raw, true);
-      return options.count(render(compact)) <= options.count(render(standard)) ? compact : standard;
+      return firstWins(render(compact), render(standard)) ? compact : standard;
     }
     if (!binary && shorter.startsWith("[tuh:literal ")) shorter = pricedDictionary(shorter);
     // Compare compact dictionaries after paying for the definitions.
@@ -793,15 +941,37 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (alternatives.size) {
       alternatives.add(raw);
       let cost = options.count(render(shorter));
+      // A candidate with several long definitions may be cheapest once
+      // those definitions resolve to links in the actual rendered header.
+      for (const layout of finalists) {
+        const candidate = pricedDictionary(layout);
+        if (candidate === shorter) continue;
+        const price = priceBelow(render(candidate), cost);
+        if (price < cost) { shorter = candidate; cost = price; }
+      }
       for (const body of alternatives) {
+        if (body.length >= 128 && body.includes("\n")) {
+          const tableView = fieldRows(body, raw);
+          if (tableView !== body) {
+            const price = priceBelow(render(tableView), cost);
+            if (price < cost) { shorter = tableView; cost = price; }
+          }
+        }
         const result = factor(body, raw, false, null, true);
         if (result === body) continue;
         const candidate = pricedDictionary(localLayout(result));
-        const next = options.count(render(candidate));
+        const next = priceBelow(render(candidate), cost);
         if (next < cost) { shorter = candidate; cost = next; }
       }
     }
-    const worthwhile = options.count ? options.count(render(shorter)) < options.count(raw) :
+    // A different alias prefix can merge with adjoining punctuation.
+    // Only substitute a namespace absent from the entire original read.
+    if (alternatives.size && /^\[tuh:dict \d+\] &[A-P]=/.test(shorter) && !/%[A-P]/.test(raw)) {
+      const other = shorter.replace(/&([A-P])/g, "%$1");
+      if (cheaper(render(other), render(shorter))) shorter = other;
+    }
+    const rendered = render(shorter);
+    const worthwhile = options.count ? cheaper(rendered, raw) :
       shorter.length + 24 < raw.length && (binary || pieces(shorter) + 8 < pieces(raw));
     const view = worthwhile ? shorter : null;
     if (binary && !view) return raw;
@@ -810,7 +980,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     store(key, { next: id + 1, reads, snapshot: snapshotId() });
     // Only the outgoing labels change. Store the canonical body so all
     // rows, slices, searches and old/new citations have the same offsets.
-    return render(view);
+    return view ? rendered : render(null);
   }
 
   // o200k_base never joins two whitespace-separated alphanumeric
@@ -865,10 +1035,10 @@ function createDisplay({ load, store, text }, scope, options = {}) {
               if (options.count) {
                 let best = options.count(result.output);
                 if (blocks !== result.output) {
-                  const n = options.count(blocks);
+                  const n = priceBelow(blocks, best);
                   if (n < best) { best = n; output = blocks; }
                 }
-                if (options.count(view) < best) {
+                if (priceBelow(view, best) < best) {
                   store(...pending);
                   output = view;
                 } else if (output === result.output && output.length >= 200) {

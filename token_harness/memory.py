@@ -81,13 +81,12 @@ def write(path, value):
 
 def files(folder):
     # Ignore Drive conflict copies, temporary names and non-record files.
-    result = []
-    for i, path in enumerate(folder.iterdir()):
-        if i >= 1024:
-            raise ValueError("Too many memory files in one directory")
-        if path.suffix == ".json" and ID.fullmatch(path.stem):
-            result.append(path)
-    return sorted(result)
+    names = os.listdir(folder)
+    if len(names) > 1024:
+        raise ValueError("Too many memory files in one directory")
+    # Every accepted name is lowercase ASCII under the same parent.
+    return [folder / name for name in sorted(names)
+            if name.endswith(".json") and ID.fullmatch(name[:-5])]
 
 
 def rank_valid(record, key, now):
@@ -162,35 +161,44 @@ def records(folder, valid):
     for path in files(folder):
         try:
             obj = read(path)
-            if valid(obj, path.stem, now):
-                yield path.stem, obj
+            key = path.stem
+            if valid(obj, key, now):
+                yield key, obj
         except (OSError, ValueError, TypeError, RecursionError):
             continue
+
+
+_IGNORED = frozenset({
+    "the", "for", "project", "what", "how", "does", "memory", "are",
+    "this", "our", "from", "when", "which", "that", "with", "and",
+    "team", "about", "say", "says", "where", "who", "why"})
 
 
 def notes(query, auto=False):
     if auto and os.environ.get("DOBI_SAVE_MEMORY") == "0":
         return []
     try:
+        tokens = re.findall(r"[a-z0-9_]{3,}", query.lower())
+        wanted = set(tokens) - _IGNORED
+        minimum = 2 if auto else 1
+        # A distinct-word intersection can never exceed the query's size.
+        if query and len(wanted) < minimum:
+            return []
+        phrases = {(a, b) for a, b in zip(tokens, tokens[1:]) if a in wanted and b in wanted}
         folder = directory(project() / "notes", private=True)
-        ignored = {
-            "the", "for", "project", "what", "how", "does", "memory", "are",
-            "this", "our", "from", "when", "which", "that", "with", "and",
-            "team", "about", "say", "says", "where", "who", "why"}
-
-        def terms(value):
-            tokens = re.findall(r"[a-z0-9_]{3,}", value.lower())
-            words = set(tokens) - ignored
-            pairs = {(a, b) for a, b in zip(tokens, tokens[1:]) if a in words and b in words}
-            return words, pairs
-
-        wanted, phrases = terms(query)
         hits = []
         for key, obj in records(folder, note_valid):
-            words, pairs = terms(obj["text"] + " " + obj["kind"])
-            score = len(wanted & words)
-            if not query or score >= (2 if auto else 1):
-                hits.append((score, len(phrases & pairs), obj["at"], key, obj))
+            score = pair_score = 0
+            if query:
+                words = re.findall(r"[a-z0-9_]{3,}", (obj["text"] + " " + obj["kind"]).lower())
+                score = len(wanted.intersection(words))
+                if score < minimum:
+                    continue
+                # Query pairs already exclude ignored words. Preserve adjacency
+                # in the note, counting repeated matching pairs only once.
+                if phrases:
+                    pair_score = len(phrases.intersection(zip(words, words[1:])))
+            hits.append((score, pair_score, obj["at"], key, obj))
         top = sorted(hits, reverse=True)[:2 if auto else LIMIT]
         return [(key, obj) for _, _, _, key, obj in top]
     except (OSError, ValueError, RecursionError):

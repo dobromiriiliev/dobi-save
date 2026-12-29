@@ -8,7 +8,8 @@ const show = createDisplay({
   text: value => { shown = value; }
 }, "single", {style:11, adaptive:true, count:s=>s.length});
 const prefix = "project/long/path/to/another/directory/with/repeated/text/";
-const raw = ["alpha","bravo","charlie","delta"].map(x=>prefix+x).join("\n");
+// Vary separators so this fixture exercises the dictionary even with field packing.
+const raw = ["alpha","bravo-x","charlie.txt","delta/ok"].map(x=>prefix+x).join("\n");
 function check(body,id) {
   show("cat example",{output:body,exit_code:0});
   assert.equal(show.recall(id),body);

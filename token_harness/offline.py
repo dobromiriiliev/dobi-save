@@ -1,25 +1,37 @@
 """Offline o200k_base for isolated -I -S hooks. No external imports or fetches."""
 
-import base64
-import hashlib
 import os
 import re
-import tempfile
-import unicodedata
-from pathlib import Path
 
 
 def offline_count():
-    cache = (os.getenv("TIKTOKEN_CACHE_DIR") or os.getenv("DATA_GYM_CACHE_DIR")
-             or Path(tempfile.gettempdir()) / "data-gym-cache")
+    # The installer embeds this module in a fresh process for every event.
+    # Load optional dependencies only after the filter has found a candidate.
+    from pathlib import Path
+
+    cache = os.getenv("TIKTOKEN_CACHE_DIR") or os.getenv("DATA_GYM_CACHE_DIR")
+    if not cache:
+        import tempfile
+
+        cache = Path(tempfile.gettempdir()) / "data-gym-cache"
     path = Path(cache) / "fb374d419588a4632f3f557e76b4b70aebbca790"
     if not path.is_absolute() or not path.is_file() or path.stat().st_size != 3613922:
         raise ValueError("Missing o200k_base cache")
+    import hashlib
+
     with path.open("rb") as stream:
         raw = stream.read(3613923)
     if hashlib.sha256(raw).hexdigest() != "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d":
         raise ValueError("Unexpected o200k_base ranks")
-    ranks = {base64.b64decode(line.split()[0]): i for i, line in enumerate(raw.splitlines())}
+    from binascii import a2b_base64
+    import unicodedata
+
+    # The digest pins the exact single-space format. Decode directly from
+    # bytes, avoiding wrapper conversions for all 199,998 entries.
+    ranks = {
+        a2b_base64(line.partition(b" ")[0]): i
+        for i, line in enumerate(raw.splitlines())
+    }
     memo = {}
 
     def size(word):

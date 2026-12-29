@@ -3,7 +3,6 @@
 import json
 import os
 import stat
-from pathlib import Path
 import re
 import sys
 from itertools import groupby
@@ -359,6 +358,8 @@ OFF = "--no-session-reuse"
 
 
 def profile_root():
+    from pathlib import Path
+
     return Path(__file__).resolve().parent.parent
 
 
@@ -384,6 +385,9 @@ def transcript(client, event):
         or event.get("agent_type")
     ):
         return None
+    # Most events lack usable history. Avoid loading pathlib for those.
+    from pathlib import Path
+
     path = Path(raw)
     if client == "codex":
         if (
@@ -547,6 +551,8 @@ def label_style():
     if os.environ.get("DOBI_SAVE_AUTO") == "0":
         return 0
     try:
+        from pathlib import Path
+
         path = Path(__file__).with_name("prompt-auto.json")
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
             return 0

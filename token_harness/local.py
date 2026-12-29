@@ -158,9 +158,10 @@ def terms(text):
 
 
 def select(text, query, limit, keep, rank, *, label="", restricted_fallback=False,
-           omit=frozenset(), source=False, anchor=None, focused=False):
+           omit=frozenset(), source=False, anchor=None, focused=False, require_terms=None):
     """Only original text can reach stdout. Count all annotations in the budget."""
-    if (not text or len(text.encode()) > MAX_INPUT or
+    text_size = len(text.encode()) if text else 0
+    if (not text or text_size > MAX_INPUT or
             re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text) or "\r" in text.replace("\r\n", "")):
         raise ValueError("use plain UTF-8 text up to 256 KiB")
     if re.search(r"(?m)^\[(?:tuh:|read ?\d+(?: dict ?\d+)?\])", text):
@@ -171,6 +172,11 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
         raise ValueError("use a positive budget and up to 32 nonempty pins")
     rows = text.splitlines(keepends=True)
     if len(rows) > 8192:
+        # The old prompt screen abstained before validation on unrelated
+        # files. Keep that behavior without rescanning ordinary inputs.
+        if require_terms is not None and require_terms.isdisjoint(
+                terms("".join(row for i, row in enumerate(rows) if i not in omit))):
+            return None
         raise ValueError("narrow the input to 8,192 lines")
     # A throw statement is code, not evidence that the failure occurred.
     # Pin leading diagnostics for automatic source questions. Logs and
@@ -190,7 +196,9 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
         if not found:
             raise ValueError("a required phrase was missing or crossed a line")
         must.update(found)
-    if not omit and len(text.encode()) <= limit:
+    if not omit and text_size <= limit:
+        if require_terms is not None and require_terms.isdisjoint(terms(text)):
+            return None
         return text
 
     def render(indices):
@@ -214,21 +222,41 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
     # stems. Keep case for these matches, just as for --keep.
     symbols = {s for s in re.findall(r"\b\w+(?:[.:/]\w+)*\b", query)
                if re.search(r"[_.:/]|[a-z][A-Z]", s) and len(s) >= 3}
-    exact = [re.compile(r"(?<!\w)" + re.escape(s) + r"(?!\w)") for s in symbols]
+    exact = {s: re.compile(r"(?<!\w)" + re.escape(s) + r"(?!\w)") for s in symbols}
+    # Every boundary retains its line separator. Testing overlap per block
+    # therefore gives the same answer as tokenizing all eligible rows at once.
+    relevant = require_terms is None
+    analysis = {}
     chunks = []
     for start in range(0, len(rows), 6):
-        body = "".join(row for i, row in enumerate(rows[start:start + 6], start) if i not in omit)
-        hits = words & terms(body)
-        names = sum(bool(pattern.search(body)) for pattern in exact)
-        score = names * (1 + len(words)) + len(hits)
+        group = rows[start:start + 6]
+        body = "".join(row for i, row in enumerate(group, start) if i not in omit) if omit else "".join(group)
+        # Repeated blocks share scoring work only within this request. Keep
+        # all original IDs and apply the positional bonus separately.
+        if body not in analysis:
+            tokens = terms(body)
+            if not relevant and not require_terms.isdisjoint(tokens):
+                relevant = True
+            hits = words & tokens
+            names = {s for s, pattern in exact.items() if pattern.search(body)}
+            analysis[body] = (len(names) * (1 + len(words)) + len(hits), hits | names)
+        score = analysis[body][0]
         if anchor is not None and start < anchor <= start + 6:
             score += 1_000_000
         chunks.append((-score, start, body))
+    if not relevant:
+        return None
     remaining = MAX_PROMPT
     blocks = {}
     anchors = []
+    costs = {}
     for score, i, body in sorted(chunks):
-        cost = len(json.dumps(body, ensure_ascii=False).encode()) + 16
+        # The two quotes and 16 bytes of overhead are a strict lower bound.
+        if len(body) + 18 > remaining:
+            continue
+        if body not in costs:
+            costs[body] = len(json.dumps(body, ensure_ascii=False).encode()) + 16
+        cost = costs[body]
         if cost <= remaining and body.strip():
             blocks[i + 1] = body
             if not anchors and score < 0:
@@ -264,7 +292,7 @@ def select(text, query, limit, keep, rank, *, label="", restricted_fallback=Fals
         for first in order:
             body = blocks[first]
             fingerprint = body.strip()
-            evidence = (words & terms(body)) | {s for s, pat in zip(symbols, exact) if pat.search(body)}
+            evidence = analysis[body][1]
             if fingerprint in seen or (chosen and first not in nearby + picks[:1]
                                        and not (evidence - covered)):
                 continue

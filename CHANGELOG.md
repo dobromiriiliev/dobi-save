@@ -1,5 +1,13 @@
 # Release history
 
+## [0.29.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.29.0)
+
+Dobi Save v0.29.0 reduces local processing time for Codex and Claude Code. The adaptive Code Mode preload shrank 23.14%. The bridge writes separate frame parts, the display adapter reuses phrase scores and Python hooks load fewer dependencies on startup.
+
+Compared with the local v0.28.0 build, Codex took 10.23% less display time on 4,847 commands and Claude Code took 17.27% less hook time on 100 historical Bash results. In-memory framing ran 24.01× faster by summed time. That isolated measurement excludes transport, tool execution and generation.
+
+Download `dobi-save.pyz` and `SHA256SUMS` and verify the checksum. Refresh the Bash hooks and any enabled automatic lookup or desktop integration. Review new hook commands in each client and restart both clients. [Speed benchmark](benchmarks/v0.29.0/Benchmark.md)
+
 ## [0.26.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.26.0)
 
 Adaptive Codex Code Mode scores repeated phrases in context, tries shorter outputs, compacts single definitions, shortens whole-line references and compares rendered dictionary costs. The shared Bash hooks are unchanged. Refresh the desktop adapter and reopen Codex to enable the changes.

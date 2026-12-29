@@ -6,12 +6,13 @@ const { Duplex, Transform } = require("node:stream");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-// Encode the verified local o200k_base ranks as small, lazily decoded buckets.
-// Only immutable vocabulary enters the isolate. It needs no Node APIs.
-function bucket(s) {
+// The first 12 bits of a key are recoverable from its bucket and the
+// remaining base64 digits. Dropping padding is lossless because the length
+// modulo four determines it. The caller must still match the entire tail.
+function bucket(prefix, tail) {
   let h = 0;
-  for (let i=0;i<s.length;i++) h = (h*31+s.charCodeAt(i))|0;
-  return h & 4095;
+  for (let i=0;i<tail.length;i++) h = (h*31+tail.charCodeAt(i))|0;
+  return (prefix ^ h) & 4095;
 }
 let packed;
 function vocabulary() {
@@ -24,40 +25,60 @@ function vocabulary() {
     const data = readFileSync(file);
     if (require("node:crypto").createHash("sha256").update(data).digest("hex") !==
         "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d") return null;
-    const groups = Array(4096).fill("");
-    for (const line of data.toString().trim().split("\n")) {
-      const [key,n] = line.split(" "), s = Buffer.from(key,"base64").toString("latin1");
-      if (s.length>1) groups[bucket(s)] += String.fromCharCode(s.length,n>>16,(n>>8)&255,n&255)+s;
+    const groups = Array(4096).fill("~");
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const text = data.toString("ascii");
+    for (let pos=0;pos<text.length;) {
+      const space = text.indexOf(" ",pos), end = text.indexOf("\n",space);
+      const rank = Number(text.slice(space+1,end));
+      if (rank>=256) {
+        const prefix = (abc.indexOf(text[pos])<<6) | abc.indexOf(text[pos+1]);
+        const tail = text.slice(pos+2,space).replace(/=+$/,"");
+        // Neither delimiter appears in a key or in a three-digit rank.
+        groups[bucket(prefix,tail)] += tail+"!"+abc[rank>>12]+abc[(rank>>6)&63]+abc[rank&63]+"~";
+      }
+      pos=end+1;
     }
-    packed = groups.map(g=>Buffer.from(g,"latin1").toString("base64"));
+    packed = JSON.stringify(groups);
   } catch { packed = null; }
   return packed;
 }
 
 function makeCounter(groups, bucket) {
   const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const maps = [], memo = new Map();
+  const decode = new Uint8Array(128);
+  for (let i=0; i<abc.length; i++) decode[abc.charCodeAt(i)] = i;
+  const memo = new Map();
+  // Generate only the digits actually stored, without encoding the
+  // prefix, allocating byte arrays or converting the whole vocabulary.
   function rank(s) {
-    const k = bucket(s);
-    if (!maps[k]) {
-      let raw="", bits=0, acc=0;
-      for (const c of groups[k]) {
-        if (c==="=") break;
-        acc=(acc<<6)|abc.indexOf(c); bits+=6;
-        if (bits>=8) { bits-=8; raw+=String.fromCharCode((acc>>bits)&255); }
-      }
-      const m=maps[k]=new Map();
-      for(let i=0;i<raw.length;) {
-        const len=raw.charCodeAt(i++);
-        const r=raw.charCodeAt(i++)*65536+raw.charCodeAt(i++)*256+raw.charCodeAt(i++);
-        m.set(raw.slice(i,i+len),r); i+=len;
-      }
+    if (s.length < 2) return Infinity;
+    const second = s.charCodeAt(1);
+    const prefix = (s.charCodeAt(0)<<4) | (second>>>4);
+    const third = s.charCodeAt(2)|0;
+    let key = abc[((second&15)<<2)|(third>>>6)];
+    if (s.length>2) key += abc[third&63];
+    let i = 3;
+    for (;i+2<s.length;i+=3) {
+      const x = (s.charCodeAt(i)<<16) | (s.charCodeAt(i+1)<<8) | s.charCodeAt(i+2);
+      key += abc[x>>>18]+abc[(x>>>12)&63]+abc[(x>>>6)&63]+abc[x&63];
     }
-    return maps[k].get(s) ?? Infinity;
+    if (i<s.length) {
+      const x = s.charCodeAt(i), y = s.charCodeAt(i+1)|0;
+      key += abc[x>>>2]+abc[((x&3)<<4)|(y>>>4)];
+      if (i+1<s.length) key += abc[(y&15)<<2];
+    }
+    const group = groups[bucket(prefix,key)];
+    const at = group.indexOf("~"+key+"!");
+    if (at<0) return Infinity;
+    const j = at+key.length+2;
+    return (decode[group.charCodeAt(j)]<<12)|(decode[group.charCodeAt(j+1)]<<6)|decode[group.charCodeAt(j+2)];
   }
   function size(word) {
-    if(memo.has(word)) return memo.get(word);
-    const s=encodeURIComponent(word).replace(/%([A-F0-9]{2})/g,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
+    if (word.length===1 && word.charCodeAt(0)<128) return 1;
+    const cached = memo.get(word);
+    if (cached!==undefined) return cached;
+    const s=/^[\x00-\x7f]*$/.test(word) ? word : encodeURIComponent(word).replace(/%([A-F0-9]{2})/g,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
     if(s.length>2048) throw Error("oversized piece");
     let n=1;
     if(s.length>1 && rank(s)===Infinity) {
@@ -76,17 +97,48 @@ function makeCounter(groups, bucket) {
     return n;
   }
   const pattern=/[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?:'[sStTmMdD]|'[rR][eE]|'[vV][eE]|'[lL][lL])?|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?:'[sStTmMdD]|'[rR][eE]|'[vV][eE]|'[lL][lL])?|\p{N}{1,3}| ?[^\p{White_Space}\p{L}\p{N}]+[\r\n/]*|\p{White_Space}*[\r\n]+|\p{White_Space}+(?!\P{White_Space})|\p{White_Space}+/gu;
-  return text => {
-    let n=0;
-    for(const m of text.matchAll(pattern)) n+=size(m[0]);
+  // Layout candidates often share identical text. Cache only completed
+  // counts in this isolate. Never persist candidates or sum across joins.
+  const totals = new Map();
+  let units = 0;
+  function scan(text, stop) {
+    const known = totals.get(text);
+    if (known!==undefined) return known;
+    let n=0, m;
+    pattern.lastIndex=0; // A previous oversized piece may have aborted a scan.
+    while ((m=pattern.exec(text))!==null) {
+      n+=size(m[0]);
+      if (n>=stop && pattern.lastIndex<text.length) {
+        // The candidate lost. Preserve errors from later malformed or
+        // oversized pieces without merging the rest or caching a subtotal.
+        // UTF-8 takes at most three bytes per well-formed UTF-16 unit.
+        if (text.length-pattern.lastIndex>2048 || /[^\x00-\x7f]/.test(text.slice(pattern.lastIndex))) {
+          while ((m=pattern.exec(text))!==null) {
+            if (m[0].length>682 || /[\ud800-\udfff]/.test(m[0])) size(m[0]);
+          }
+        }
+        return Infinity;
+      }
+    }
+    if (text.length<=65536) {
+      if (totals.size>=512 || units+text.length>262144) {
+        totals.clear();
+        units=0;
+      }
+      totals.set(text,n);
+      units+=text.length;
+    }
     return n;
-  };
+  }
+  const count = text => scan(text, Infinity);
+  if (typeof boundedCounts !== "undefined") boundedCounts.set(count, scan);
+  return count;
 }
 
 function preload(skip, budget = 10000, style = 0, adaptive = process.env.DOBI_SAVE_DISPLAY === "adaptive") {
   const source = name => readFileSync(join(__dirname, name), "utf8");
   const groups = adaptive && vocabulary();
-  const count = groups ? "(" + makeCounter + ")(" + JSON.stringify(groups) + "," + bucket + ")" : "null";
+  const count = groups ? "(" + makeCounter + ")(" + groups + "," + bucket + ")" : "null";
   return Buffer.from("try{(function(global,module){\n" + source("display.js") +
     "\n" + source("automatic.js") + "\nautomatic(global," + JSON.stringify(skip) +
     "," + budget + "," + ([1, 2, 11, 12].includes(style) ? style : 0) + "," + Boolean(adaptive) + "," + count + ");})(globalThis);}catch{}\n");
@@ -100,22 +152,23 @@ function varint(n) {
 
 // Preserve the gRPC frame and every protobuf field except ExecuteRequest.source
 // (field 4). Unknown layouts, compressed frames and malformed inputs pass through.
-function prepare(buf, prefix) {
-  if (buf.length < 5 || buf[0] !== 0 || buf.readUInt32BE(1) !== buf.length-5) return buf;
+function prepareParts(buf, prefix) {
+  if (buf.length < 5 || buf[0] !== 0 || buf.readUInt32BE(1) !== buf.length-5) return [buf];
   let i = 5, source, budget;
   function read() {
     let n = 0;
     for (let shift=0; shift<35 && i<buf.length; shift+=7) {
       const v = buf[i++];
       n += (v & 127) * 2**shift;
-      if (v < 128 && n <= 0xffffffff) return n;
+      if (n > 0xffffffff) break;
+      if (v < 128) return n;
     }
     throw Error("unsupported protobuf value");
   }
   try {
     while (i < buf.length) {
       const tag = read();
-      if (tag < 8 || (tag >>> 3 === 4 && tag !== 34) || (tag >>> 3 === 7 && tag !== 56)) return buf;
+      if (tag < 8 || (tag >>> 3 === 4 && tag !== 34) || (tag >>> 3 === 7 && tag !== 56)) return [buf];
       switch (tag & 7) {
         case 0: {
           const value = read();
@@ -127,40 +180,67 @@ function prepare(buf, prefix) {
         case 2: {
           const start = i, length = read();
           if (tag === 34) {
-            if (source || !length) return buf;
+            if (source || !length) return [buf];
             source = { start, offset: i, length };
           }
           i += length;
           break;
         }
-        default: return buf;
+        default: return [buf];
       }
     }
-    if (i !== buf.length || !source) return buf;
+    if (i !== buf.length || !source) return [buf];
     const {start, offset, length} = source;
-    if (buf[offset] === 35) return buf; // hashbang must remain first
+    if (buf[offset] === 35) return [buf]; // hashbang must remain first
     if (typeof prefix === "function") prefix = prefix(budget);
-    const out = Buffer.concat([buf.subarray(0, start), varint(length + prefix.length),
-      prefix, buf.subarray(offset)]);
-    out.writeUInt32BE(out.length - 5, 1);
-    return out;
-  } catch { return buf; }
+    const data = prefix.parts || [prefix];
+    if (!Array.isArray(data) || data.some(b => !(b instanceof Uint8Array)) ||
+        data.reduce((n,b) => n + b.length, 0) !== prefix.length) return [buf];
+    const encoded = varint(length + prefix.length);
+    const header = Buffer.alloc(5);
+    header.writeUInt32BE(buf.length - 5 + prefix.length + encoded.length - (offset-start), 1);
+    return [header, buf.subarray(5,start), encoded, ...data, buf.subarray(offset)];
+  } catch { return [buf]; }
+}
+
+// Callers needing a contiguous frame keep the original API and identity on bypass.
+function prepare(buf, prefix) {
+  const parts = prepareParts(buf, prefix);
+  return parts.length === 1 ? parts[0] : Buffer.concat(parts);
 }
 
 function transform(prefix) {
-  let chunks = [], size = 0;
+  // One Execute per stream. Avoid async iterator and Promise setup per
+  // part. Only the bounded final frame can produce multiple output slices.
+  const chunks = [];
+  let size = 0, bypass = false;
+  function drain() {
+    const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size);
+    chunks.length = 0;
+    return buf;
+  }
   return new Transform({
-    transform(chunk, enc, done) {
-      size += chunk.length;
-      if (size > 16 * 1024 * 1024) {
-        for (const b of chunks) this.push(b);
-        chunks = [];
-        return done(null,chunk);
+    transform(chunk, encoding, done) {
+      if (bypass) return done(null, chunk);
+      if (size + chunk.length > 16 * 1024 * 1024) {
+        bypass = true;
+        if (size) this.push(drain());
+        return done(null, chunk);
       }
       chunks.push(chunk);
+      size += chunk.length;
       done();
     },
-    flush(done) { done(null, prepare(Buffer.concat(chunks), prefix)); }
+    flush(done) {
+      if (!bypass && size) {
+        // Share immutable prefix buffers with the HTTP/2 writer. The
+        // readable queue holds only views until the consumer resumes.
+        for (const part of prepareParts(drain(), prefix)) {
+          if (part.length) this.push(part);
+        }
+      }
+      done();
+    }
   });
 }
 
@@ -204,9 +284,24 @@ function relay(socket, host, prefix) {
   });
 }
 
+// Only a decimal budget changes between frames. Keep one immutable
+// adapter per bridge, and copy its parts straight into the outgoing frame.
+function budgetPrefix(skip,style) {
+  const standard = preload(skip,10000,style);
+  const marker = Buffer.from("automatic(global," + JSON.stringify(skip) + ",");
+  const start = standard.lastIndexOf(marker) + marker.length;
+  if (start < marker.length || standard.toString("ascii",start,start+6)!=="10000,")
+    throw Error("Unexpected preload layout");
+  const head = standard.subarray(0,start), tail = standard.subarray(start+5);
+  return budget => {
+    if (budget == null || budget === 10000) return standard;
+    const digits = Buffer.from(String(budget));
+    return {parts:[head,digits,tail],length:head.length+digits.length+tail.length};
+  };
+}
+
 function serve(host, skip, owner, style) {
-  const standard = preload(skip, 10000, style);
-  const prefix = process.env.DOBI_SAVE_DISPLAY === "raw" ? Buffer.alloc(0) : budget => budget == null || budget === 10000 ? standard : preload(skip, budget, style);
+  const prefix = process.env.DOBI_SAVE_DISPLAY === "raw" ? Buffer.alloc(0) : budgetPrefix(skip,style);
   const server = http2.createServer();
   // The app-server multiplexes its sessions on one HTTP/2 connection.
   // A reconnect always gets a fresh native host with empty session stores.
@@ -226,4 +321,4 @@ function serve(host, skip, owner, style) {
 }
 
 if (require.main === module) serve(process.argv[2],JSON.parse(process.argv[3]),Number(process.argv[4]), Number(process.argv[5]));
-module.exports = { prepare, preload, varint };
+module.exports = { prepare, preload, varint, prepareParts, transform };

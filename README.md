@@ -2,23 +2,17 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.26.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.26.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.29.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.29.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-## What's new in v0.26.0
+## What's new in v0.29.0
 
-**154,161 fewer display tokens across 1,136 Codex commands.** The [matched replay](#benchmarks) showed a 21.07% reduction from unfiltered output and 1.03% fewer tokens than v0.25.0.
+**10.23% less local Codex display time and 17.27% less Claude Code hook time** in paired replays of recorded tool results. Both versions displayed the same text on every tested pair. [See the speed measurements](#benchmarks).
 
-With the [offline cache](docs/adaptive.md#offline-tokenizer-cache-for-v0250), adaptive Codex Code Mode now does five things differently.
-
-1. Rank repeated phrases by token cost and check substitutions in context.
-2. Try dictionaries on outputs as short as 96 characters, down from 512.
-3. Use a smaller header for one definition when it pays off.
-4. Drop character offsets when an inline reference reuses an entire earlier line.
-5. Compare final displays including labels and links before choosing a dictionary.
-
-JavaScript keeps the original output. References stay in the current session. Claude Code retains its existing adaptive Bash filter. These five changes apply to the Codex JavaScript adapter only. Both clients skip `lens-read`, `read-excerpts` and `token-lens`.
+- **Codex Code Mode** sends a 23.14% smaller adaptive preload. The bridge streams the header, vocabulary and request body in parts. Its in-memory framing step ran **24.01× faster** in isolation. Complete chats include other work such as model inference, tool execution and transport.
+- **Adaptive filtering** stops counting losing candidates early, avoids impossible history matches and reuses phrase scores within a display. JavaScript retains the original output.
+- **Python hooks** defer optional imports and decode the verified tokenizer vocabulary more efficiently. Local selection and project memory skip repeated work without extending permissions or sharing history across projects.
 
 | What you want | Where to start |
 | --- | --- |
@@ -32,7 +26,7 @@ JavaScript keeps the original output. References stay in the current session. Cl
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.26.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.26.0/SHA256SUMS) into the same folder. Verify the file before running it.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.29.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.29.0/SHA256SUMS) into the same folder. Verify the file before running it.
 
 ```sh
 grep '  dobi-save.pyz$' SHA256SUMS | shasum -a 256 -c -
@@ -99,17 +93,17 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.26.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.29.0
 dobi-save install both
 dobi-save status both
 ```
 
 From a source checkout use `python3 -m token_harness` or run `python3 scripts/build_zipapp.py` and use `python3 dist/dobi-save.pyz`. The previous CLI name `token-use-harness` still works.
 
-**Upgrading from v0.22.0**
+**Upgrading to v0.29.0**
 
 1. Use the new application for `install both --dry-run`, then `install both`. Existing exclusions are preserved. If you use [automatic lookup](#automatic-file-questions), repeat `ollama auto both` with your existing model options. If you use the [desktop adapter](#codex-code-mode), refresh it separately.
-2. Review the changed `UserPromptSubmit` command in Codex and Claude Code if you use automatic lookup. The v0.22.0 Bash hook commands are unchanged for the same settings. Restart the clients so new sessions use the updated hook and adapter.
+2. Review the refreshed Bash `PostToolUse` hook and, if enabled, `UserPromptSubmit` in each client. Trust the exact commands you reviewed in Codex. If you already enabled the macOS desktop adapter, run `python3 dobi-save.pyz desktop install --stage-only` to refresh its files. Fully quit and reopen the clients.
 3. Run `status both` and, if enabled, `ollama auto-status both`. [Test a real session](docs/install.md#see-it-work-in-a-session) after the installation checks pass.
 
 Already use an excerpt tool? Add `--skip-command log-slicer` to the install command, substituting the executable’s name. Repeat the flag for every tool to exclude. For one literal read, append `# token-use-harness:raw` to the original shell command. [Installation, activation and removal](docs/install.md)
@@ -238,6 +232,20 @@ Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`.
 Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
 
 ## Benchmarks
+
+### v0.29.0 speed compared with the local v0.28.0 build
+
+| Local processing step | Sample | v0.28.0 | v0.29.0 | Time saved |
+|---|---:|---:|---:|---:|
+| Codex display, precompiled | 4,847 commands | 53.139 s | 47.703 s | **10.23%** |
+| Codex adapter, including fresh compilation | 696 requests | 13.883 s | 12.446 s | **10.35%** |
+| Claude Code Bash hook, fresh Python process | 100 results | 10.373 s | 8.582 s | **17.27%** |
+| HTTP/2 child-process transport with test receiver | 128 requests | 316 ms | 250 ms | 20.96% |
+| In-memory framing with counting sink | 4,847 frames | 424 ms | 18 ms | 95.78% |
+
+These are median totals on an Apple M5 Max. Codex display tests used 57 session files. The Claude Code sample came from 11 earlier sessions because the concurrent window contained only verification fixtures. Transport tests used inert request bodies at recorded lengths. The framing multiplier uses summed times across four passes. Rows overlap and should be read separately.
+
+The Codex adapter dropped from 3,406,036 to 2,617,753 bytes per default adaptive request. A complete vocabulary still travels with each request. The measurements exclude model inference, command execution and billing. They cannot predict a 10× improvement in chat speed. [Method and limitations](benchmarks/v0.29.0/Benchmark.md) · [Per-pass measurements](benchmarks/v0.29.0/Runs.csv)
 
 ### v0.26.0 on 1,136 Codex command results
 
