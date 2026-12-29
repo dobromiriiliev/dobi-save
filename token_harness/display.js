@@ -3,7 +3,7 @@
 function createDisplay({ load, store, text }, scope, options = {}) {
   if (typeof scope !== "string" || !scope) throw new Error("A session scope is required");
   const key = "tuh/display/v2/" + scope;
-  const skips = new Set(options.skip || []);
+  const skips = new Set([...(options.skip || []), "read-excerpts", "lens-read", "token-lens"]);
   // Count raw and rendered text together, in UTF-16 code units.
   const maxReads = 384, limit = 3072 * 1024;
   const alert = /\b(?:errors?|warn(?:ings?)?|failed|failure|fatal|traceback|panic|denied)\b/i;
@@ -527,6 +527,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   // Balance length with an estimate of token count. Most of the first
   // five % aliases fit in one piece. Layout still uses @ until finalized.
   function prefer(a, b) {
+    if (options.count) return options.count(a) <= options.count(b) ? a : b;
     const cost = value => 4 * (pieces(value) - (value.match(/[^\s\p{L}\p{N}]{2}|@[A-E]/gu) || []).length) + value.length;
     return cost(a) <= cost(b) ? a : b;
   }
@@ -672,7 +673,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         result.session_id != null || result.timed_out || result.interrupted ||
         command.includes("token-use-harness:raw") ||
         (command.match(/[\p{L}\p{N}_.+-]+/gu) || []).some(s => skips.has(s)) ||
-        raw.length < 200 || raw.length > 65536 || /\[d[1-9]\d*:[A-P]\]/.test(raw) || raw.includes(marker) || /^\[read ?\d+(?: dict ?\d+)?\]/.test(raw) || isCite.test(raw) ||
+        raw.length < (options.count ? 64 : 200) || raw.length > 65536 || /\[d[1-9]\d*:[A-P]\]/.test(raw) || raw.includes(marker) || /^\[read ?\d+(?: dict ?\d+)?\]/.test(raw) || isCite.test(raw) ||
         /\n(?:diff --git |@@ )/.test(raw)) return raw;
 
     // A clipped Code Mode display is already shorter than shell stdout.
@@ -702,7 +703,8 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       size -= first.raw.length + (first.view || "").length;
     }
     const history = reads.filter(r => !r.binary).map(r => ({
-      id: r.id, body: r.view || r.raw, original: r.view ? r.raw : null
+      id: r.id, body: r.sourceOnly ? "" : r.view || r.raw,
+      original: r.sourceOnly || r.view ? r.raw : null
     }));
     let shorter;
     if (binary) {
@@ -732,13 +734,18 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         return retained && reverted ? prefer(winner, layout(edits.join("\n"), raw)) : winner;
       }
       shorter = best(packed);
+      if (options.count && history.length) {
+        // A partial cross-read match can displace a much cheaper local template.
+        shorter = prefer(shorter, layout(packed.join("\n"), raw));
+      }
       if (history.length && packed.length !== lines.length) shorter = prefer(shorter, best(lines));
     }
     if (!binary && shorter.startsWith("[tuh:literal ")) shorter = dictionary(shorter, raw);
-    const view = shorter.length + 24 < raw.length &&
-      (binary || pieces(shorter) + 8 < pieces(raw)) ? shorter : null;
+    const worthwhile = options.count ? options.count(shorter) < options.count(raw) :
+      shorter.length + 24 < raw.length && (binary || pieces(shorter) + 8 < pieces(raw));
+    const view = worthwhile ? shorter : null;
     if (binary && !view) return raw;
-    if (!view && raw.length < 512) return raw;
+    if (!view && !options.count && raw.length < 512) return raw;
     reads.push({ id, raw, view, binary });
     store(key, { next: id + 1, reads, snapshot: snapshotId() });
     // Only the outgoing labels change. Store the canonical body so all
@@ -794,21 +801,39 @@ function createDisplay({ load, store, text }, scope, options = {}) {
 
   function show(command, result) {
     if (!result || typeof result.output !== "string") throw new TypeError("Expected a shell result");
-    let output;
+    let output, visible;
     try {
       if (!options.adaptive) output = format(command, result);
       else {
         // Stage the new read. A rejected label must never be cited later.
         let pending;
         output = result.output;
-        if (output.length >= 1024 && output.length <= 65536) {
+        if (output.length >= (options.count ? 64 : 1024) && output.length <= 65536) {
           const candidate = createDisplay({
             load, store: (k, value) => { pending = [k, value]; },
             text: view => {
               if (!pending) return;
               const blocks = repeatedBlocks(result.output);
-              if (blocks.length < view.length && profitable(result.output, blocks)) {
-                // Self-contained. Do not index unshown candidates.
+              // Compare final rendered strings, including labels. Only commit
+              // a reference when its exact source was actually displayed.
+              if (options.count) {
+                let best = options.count(result.output);
+                if (blocks !== result.output) {
+                  const n = options.count(blocks);
+                  if (n < best) { best = n; output = blocks; }
+                }
+                if (options.count(view) < best) {
+                  store(...pending);
+                  output = view;
+                } else if (output === result.output && output.length >= 200) {
+                  // Save only the literal text after the display succeeds.
+                  // No label was shown. Allow src ranges, never view references.
+                  const last = pending[1].reads.at(-1);
+                  last.view = null;
+                  last.sourceOnly = true;
+                  visible = pending;
+                }
+              } else if (blocks.length < view.length && profitable(result.output, blocks)) {
                 output = blocks;
               } else if (profitable(result.output, view)) {
                 store(...pending);
@@ -826,6 +851,9 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       // Never use a failed display as evidence for a subsequent reference.
       if (output !== result.output) store(key, null);
       throw error;
+    }
+    if (visible) {
+      try { store(...visible); } catch {} // No reference was promised.
     }
   }
   function find(id) {

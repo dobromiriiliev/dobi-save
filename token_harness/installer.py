@@ -582,7 +582,9 @@ def plan(client, args):
     if state.get("adaptive"):
         if client == "codex" and not reuse:
             raise ValueError("Adaptive display requires session reuse. Choose --no-adaptive or --session-reuse.")
-        source = source[:source.index(b"def main():")] + files("token_harness").joinpath("adaptive_hook.py").read_bytes()
+        source = source[:source.index(b"def main():")]
+        for module in ("offline.py", "adaptive_hook.py"):
+            source += files("token_harness").joinpath(module).read_bytes() + b"\n"
         print(f"{client}: adaptive filter enabled")
     adapter = []
     if client == "codex":

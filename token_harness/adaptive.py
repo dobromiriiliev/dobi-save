@@ -116,7 +116,9 @@ def main(argv):
             if checked:
                 print(dump(checked))
                 return
-        result = select(argv[0], event, lambda: counter(*argv[:2]))
+        from .adaptive_hook import adaptive_result
+        result = adaptive_result(event, argv[0], EXCLUDE, hook.handle, hook.OFF,
+                                 lambda: counter(*argv[:2]))
         if result:
             print(dump(result))
     except Exception:

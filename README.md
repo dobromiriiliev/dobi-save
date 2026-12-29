@@ -2,13 +2,15 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.24.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.25.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
-**New in v0.24.0** · [Adaptive filtering](#adaptive-installation) compresses repetitive output at the final Code Mode display and keeps the full result available to JavaScript. Claude Code gets a local Bash filter and an optional integer checker for print sessions.
+## What's new in v0.25.0
 
-In [60 fresh sessions](#benchmarks), the adaptive profiles used **5.55% fewer total tokens in Codex** and **13.77% fewer in Claude Code** than clean profiles. All six groups scored 10/10 on the five tasks, each run twice. Claude Code used local Qwen4. Results depend on profile and workload.
+**2,060,563 fewer displayed tokens across 7,702 Codex command results.** In a [matched replay](#benchmarks), v0.25.0 saved 24.13% against raw output. It recovered the savings lost in v0.24.0 and used 0.038% fewer tokens than v0.23.0.
+
+Adaptive mode counts tokens locally, handles short and Unicode output, reuses visible text in the same session and selects a smaller recoverable format when possible. It automatically skips `lens-read`, `read-excerpts` and `token-lens`. [Prepare the offline cache](docs/adaptive.md#offline-tokenizer-cache-for-v0250) before enabling it.
 
 | What you want | Where to start |
 | --- | --- |
@@ -22,11 +24,16 @@ In [60 fresh sessions](#benchmarks), the adaptive profiles used **5.55% fewer to
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
 
 ### Adaptive installation
 
-**Upgrading while Codex is open?** Use the [open-session installer](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save-open-sessions.pyz) in place of dobi-save.pyz for all commands, including status and uninstall. Verify its [checksum](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.24.0/dobi-save-open-sessions.pyz.sha256). It retains the inactive script for older processes that cached its path. The original v0.24.0 installer is suitable for new installations or upgrades after closing Codex. Restart the app after upgrading.
+Prepare the public o200k_base vocabulary once in a Python environment with tiktoken. Use the same cache directory for setup and both clients. See [persistent cache options](docs/adaptive.md). The isolated hooks use this encoding as a common metric. Claude model tokenization can differ. Without the verified cache, adaptive Bash hooks pass through and Code Mode uses its previous conservative filter.
+
+```sh
+python3 -m pip install tiktoken
+python3 -c "import tiktoken; tiktoken.get_encoding('o200k_base')"
+```
 
 Use this option to switch the existing managed filter in place or install it for the first time.
 
@@ -78,7 +85,7 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.24.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.25.0
 dobi-save install both
 dobi-save status both
 ```
@@ -217,6 +224,19 @@ Dobi Save writes queued notes to `My Drive/Dobi Save/Memory v1/example-project`.
 Set `DOBI_SAVE_MEMORY=0` before starting a client to disable automatic memory and ranking reuse. `memory disconnect` stops exchange while keeping local and Drive files. Notes expire for lookup after 90 days by default. Expiry does not delete stored files. [All 13 note types, directory boundaries and removal](docs/project-memory.md) · [Review the implementation](token_harness/memory.py)
 
 ## Benchmarks
+
+### v0.25.0 on 7,702 Codex command results
+
+| Display configuration | Tokens | Saved vs raw | Reduction |
+|---|---:|---:|---:|
+| Without Dobi Save or Lens | 8,540,127 | 0 | 0% |
+| v0.23.0 | 6,482,033 | 2,058,094 | 24.099% |
+| v0.24.0 | 8,539,017 | 1,110 | 0.013% |
+| **v0.25.0** | **6,479,564** | **2,060,563** | **24.128%** |
+
+Across 57 sessions, 5,235 results shrank and 2,467 stayed the same. The biggest percentage reduction reused 400 lines in **11 tokens instead of 5,263** (99.79%). v0.23.0 matched that result. Against v0.23.0, 1,709 commands improved and 854 regressed, for a net saving of 2,469 tokens.
+
+This replay measured displayed text with o200k_base. It cannot establish whole-session savings, billing or speed. All six separate Claude Code results used Lens and stayed at 610 tokens in total. There was no clean Claude baseline. [Method and limitations](benchmarks/v0.25.0/Benchmark.md)
 
 ### v0.24.0 on 60 fresh sessions
 

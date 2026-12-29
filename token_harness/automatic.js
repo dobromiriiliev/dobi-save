@@ -175,12 +175,12 @@ function packWebLines(value) {
 
 // Runs in the Code Mode cell. No dynamic evaluation or access to host files.
 // Install before the original module executes, without replacing its promises.
-function automatic(g, skip, budget, style = 0, adaptive = false) {
+function automatic(g, skip, budget, style = 0, adaptive = false, count = null) {
   const { tools, text, store, load } = g;
   if (typeof tools?.exec_command !== "function" ||
       [text, store, load].some(fn => typeof fn !== "function")) return;
   const original = tools.exec_command;
-  const show = createDisplay({text, store, load}, adaptive ? "automatic-bounded" : "automatic", {skip, style, adaptive});
+  const show = createDisplay({text, store, load}, adaptive ? "automatic-bounded" : "automatic", {skip, style, adaptive, count});
   let calls = 0, used = false, ready, webCalls = 0, page;
   let remaining = Math.min(budget * 4, 1024 * 1024) - 64;
   function charge(value) {

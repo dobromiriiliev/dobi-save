@@ -1,5 +1,9 @@
 # Release history
 
+## [0.25.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.25.0)
+
+Adaptive output selection adds offline token counting, Unicode and short-output support, visible session reuse, token-based selection across candidate formats and permanent Lens exclusions. See the [matched replay](benchmarks/v0.25.0/Benchmark.md).
+
 ## [0.24.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.24.0)
 
 Dobi Save v0.24.0 adds adaptive output filtering in Codex Code Mode and Claude Code. JavaScript keeps the original shell result. The display can fold exact repeated blocks when the estimated saving reaches both 96 tokens and 20%. A separate Claude Code print launcher checks supported integer examples locally.

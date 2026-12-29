@@ -657,7 +657,7 @@ def session_compact(value, client, event=None, *, rollout=None):
     return base
 
 
-def handle(client, event, skip_commands=(), *, reuse=True):
+def handle(client, event, skip_commands=(), *, reuse=True, transform=None):
     if not isinstance(event, dict) or event.get("hook_event_name") != "PostToolUse":
         return None
     args = event.get("tool_input")
@@ -676,6 +676,8 @@ def handle(client, event, skip_commands=(), *, reuse=True):
     nested = client == "codex" and str(event.get("tool_use_id", "")).startswith("exec-")
 
     def output(value):
+        if transform is not None:
+            return transform(value)
         if reuse and not nested:
             return session_compact(value, client, event)
         display = nested and os.environ.get("TOKEN_USE_HARNESS_DISPLAY") == "1"
