@@ -77,6 +77,11 @@ def adaptive_result(event, client, skips, filter_event, off, load=offline_count)
     render(collect)
     if not choices:
         return
+    # Every wrapper adds bytes. Avoid the cold vocabulary load only
+    # when every possible Codex response already exceeds the limit.
+    if (client == "codex" and filter_event is filters.handle and
+            all(len(v) > filters.CODEX_REPLY_BYTES for v in choices)):
+        return
     try:
         count = load()
         before = count(raw)

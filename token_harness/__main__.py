@@ -42,12 +42,13 @@ def main(argv=None):
 
         return launch(argv[1:])
     cli = argparse.ArgumentParser(prog="dobi-save", description=__doc__)
-    cli.add_argument("--version", action="version", version="Dobi Save 0.29.0")
+    cli.add_argument("--version", action="version", version="Dobi Save 0.31.0")
     commands = cli.add_subparsers(dest="cmd", required=True)
     add_commands(commands)
-    from . import budget, desktop, focus, local, memory, ollama_setup, retrieve
+    from . import budget, desktop, focus, local, mcp_meter, memory, ollama_setup, retrieve
 
     budget.add_commands(commands)
+    mcp_meter.add_commands(commands)
     focus.add_commands(commands)
     local.add_commands(commands)
     memory.add_commands(commands)

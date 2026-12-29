@@ -1,5 +1,16 @@
 # Release history
 
+## [0.31.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.31.0)
+
+- Add optional short-lived, profile-local workers for adaptive Bash hooks with cold fallback.
+- Add an optional low-latency Code Mode display with reduced compression coverage.
+- Keep regular scoring and permissions unchanged by default. See [speed settings](docs/speed-v031.md).
+
+
+## 0.30.0 (included in v0.31.0)
+
+Adaptive Codex sessions reuse tokenizer data. Persistent JavaScript hosts can compile the adapter once. Both clients gain faster local filtering and a verified optional index. The offline MCP meter compares and exports selected tool definitions. [Details](docs/speed-v030.md)
+
 ## [0.29.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.29.0)
 
 Dobi Save v0.29.0 reduces local processing time for Codex and Claude Code. The adaptive Code Mode preload shrank 23.14%. The bridge writes separate frame parts, the display adapter reuses phrase scores and Python hooks load fewer dependencies on startup.

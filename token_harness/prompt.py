@@ -12,7 +12,14 @@ if __package__:
     from . import local, memory
 else:  # isolated zip application
     import local
-    import memory
+
+
+def note_store():
+    if __package__:
+        return memory
+    import memory as store
+    return store
+
 
 EVENT = "UserPromptSubmit"
 MAX_EVENT = 96 * 1024
@@ -208,7 +215,7 @@ def lookup(event, binary, override=""):
                 or not re.search(r"(?i)\b(?:project memory|project decisions?|project preferences?|team memory)\b", text)
                 or SKIP.search(text) or SENSITIVE_DATA.search(text) or local.SENSITIVE.search(text)):
             return None
-        found = memory.notes(text, auto=True)
+        found = note_store().notes(text, auto=True)
         if not found:
             return None
         evidence = [dict(kind=n["kind"], text=n["text"], expires=n["until"]) for _, n in found]
@@ -240,7 +247,7 @@ def lookup(event, binary, override=""):
         def compute():
             with local.server(11434, True, binary=binary) as port:
                 return local.pick(port, tag, q, blocks)
-        return memory.ranked(name, value, q, tag, blocks, compute)
+        return note_store().ranked(name, value, q, tag, blocks, compute)
 
     source = Path(name).suffix.lower() not in PLAIN
     ceiling = 1200 if failure or anchor else (1800 if source else LIMIT)

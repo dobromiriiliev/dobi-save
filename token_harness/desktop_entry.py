@@ -11,10 +11,12 @@ from pathlib import Path
 
 
 def display_env(folder=None):
-    enabled = False
+    enabled = fast = False
     if folder and not (folder / "state.json").is_symlink():
         try:
-            enabled = json.loads((folder / "state.json").read_bytes()).get("adaptive") is True
+            state = json.loads((folder / "state.json").read_bytes())
+            enabled = state.get("adaptive") is True
+            fast = state.get("fast_display") is True
         except (OSError, ValueError, AttributeError):
             pass
     if enabled or os.getenv("DOBI_SAVE_DISPLAY") == "adaptive":
@@ -25,6 +27,10 @@ def display_env(folder=None):
         cache = (os.getenv("TIKTOKEN_CACHE_DIR") or os.getenv("DATA_GYM_CACHE_DIR")
                  or str(Path(tempfile.gettempdir()) / "data-gym-cache"))
         result = {"DOBI_SAVE_DISPLAY": "adaptive"}
+        if os.getenv("DOBI_SAVE_FAST", "1" if fast else "0") == "1":
+            result["DOBI_SAVE_FAST"] = "1"
+        if os.getenv("DOBI_SAVE_SESSION_RANKS") == "off":
+            result["DOBI_SAVE_SESSION_RANKS"] = "off"
         if Path(cache).is_absolute():
             result["TIKTOKEN_CACHE_DIR"] = cache
         return result

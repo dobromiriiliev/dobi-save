@@ -135,7 +135,8 @@ function restoreWebLines(value) {
 }
 
 function packWebLines(value) {
-  if (value.length < 200 || value.length > 65536 || value.includes("[tuh:") ||
+  if (value.length < 200 || value.length > 65536 || !value.includes("\ue200cite\ue202turn") ||
+      value.includes("[tuh:") ||
       value.includes("[/web]") || /[\0\r]|…\d+ tokens truncated…/.test(value)) return value;
   const rows = value.split("\n"), out = [];
   if (rows.length > 8192) return value;
@@ -175,24 +176,31 @@ function packWebLines(value) {
 
 // Runs in the Code Mode cell. No dynamic evaluation or access to host files.
 // Install before the original module executes, without replacing its promises.
-function automatic(g, skip, budget, style = 0, adaptive = false, count = null) {
+function automatic(g, skip, budget, style = 0, adaptive = false, count = null, factory = createDisplay) {
   const { tools, text, store, load } = g;
   if (typeof tools?.exec_command !== "function" ||
       [text, store, load].some(fn => typeof fn !== "function")) return;
   const original = tools.exec_command;
-  const show = createDisplay({text, store, load}, adaptive ? "automatic-bounded" : "automatic", {skip, style, adaptive, count});
+  const show = factory({text, store, load}, adaptive ? "automatic-bounded" : "automatic", {skip, style, adaptive, count});
   let calls = 0, used = false, ready, webCalls = 0, page;
   let remaining = Math.min(budget * 4, 1024 * 1024) - 64;
   function charge(value) {
+    if (calls > 1 || remaining < 0) return;
     if (typeof value !== "string" || value.length > remaining) {
       remaining = -1;
       return;
     }
-    for (const ch of value) {
-      const n = ch.codePointAt(0);
-      remaining -= n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4;
+    // Charge one byte per UTF-16 unit up front, then only the UTF-8 excess.
+    remaining -= value.length + 4;
+    if (remaining < 0) return;
+    const first = value.search(/[^\x00-\x7f]/);
+    if (first < 0) return;
+    for (let i = first; i < value.length && remaining >= 0; ++i) {
+      const n = value.codePointAt(i);
+      if (n < 128) continue;
+      remaining -= n < 2048 ? 1 : 2;
+      if (n >= 65536) ++i;
     }
-    remaining -= 4;
   }
   function execute(...args) {
     ++calls;

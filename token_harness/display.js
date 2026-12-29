@@ -3,6 +3,19 @@
 // Only the injected tokenizer opts in. Caller-supplied counters keep
 // their original argument list, receiver and evaluation order.
 const boundedCounts = new WeakMap();
+
+// ASCII equivalents of the two window-start expressions in sortedWindows.
+// A character may contribute to both scans, including duplicate votes.
+const space = 1, punctuation = 2, beforeText = 4, beforeLetter = 8;
+const lower = 16, upper = 32, digit = 64, separator = 128, letter = lower | upper;
+const windowFlags = new Uint8Array(128);
+for (const [kind, chars] of [
+  [space, " \t\r\n\v\f"], [separator, ":=({[\"',;"], [punctuation, ",:;{}()[]\"'"],
+  [beforeText, "|/\\\x60*%#&!?~<>^$@"], [beforeLetter, "._>+]-"],
+  [lower, "abcdefghijklmnopqrstuvwxyz"], [upper, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"], [digit, "0123456789"]
+]) {
+  for (const c of chars) windowFlags[c.charCodeAt(0)] |= kind;
+}
 function createDisplay({ load, store, text }, scope, options = {}) {
   if (typeof scope !== "string" || !scope) throw new Error("A session scope is required");
   const key = "tuh/display/v2/" + scope;
@@ -42,7 +55,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
   function fieldRows(body, raw) {
     const lines = body.split("\n"), out = [];
     const groups = new Map();
-    const fields = /[\p{L}\p{M}\p{N}_]+/gu;
+    const fields = /[^\x00-\x7f]/.test(body) ? /[\p{L}\p{M}\p{N}_]+/gu : /[a-zA-Z0-9_]+/g;
     function parse(line, i) {
       if (line.length < 12 || line.length > 2048 || /[#\r]/.test(line) ||
           protectedRow(line) || alias.test(line)) return null;
@@ -102,9 +115,34 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     let fields = 4096;
     for (let i = 0; i < rows.length && windows.length < 8192; i++) {
       const line = rows[i];
-      if (keep[i]) continue;
+      if (keep[i] || line.length < 7) continue;
+      // Keep primary starts ahead of extra fields when the budget fills.
+      // Very long lines can hit the cap early, so avoid a full ASCII probe.
+      if (line.length <= 8192 && !/[^\x00-\x7f]/.test(line)) {
+        windows.push(line.slice(0, width)); // Indentation or first nonspace.
+        const last = line.length - 7;
+        let prev = windowFlags[line.charCodeAt(0)];
+        for (let j = 1; j <= last && windows.length < 8192; j++) {
+          const cur = windowFlags[line.charCodeAt(j)];
+          if ((prev & (space | separator)) && !(cur & space)) windows.push(line.slice(j, j + width));
+          prev = cur;
+        }
+        prev = 0;
+        for (let j = 0; fields && j <= last && windows.length < 8192; j++) {
+          const cur = windowFlags[line.charCodeAt(j)];
+          if ((cur & punctuation) || ((prev & beforeText) && !(cur & space)) ||
+              ((cur & space) && !(windowFlags[line.charCodeAt(j+1)] & space)) ||
+              ((prev & (beforeLetter | digit)) && (cur & letter)) ||
+              ((prev & lower) && (cur & upper)) || ((prev & letter) && (cur & digit))) {
+            windows.push(line.slice(j, j + width));
+            fields--;
+          }
+          prev = cur;
+        }
+        continue;
+      }
       // Include leading indentation as part of a repeated code prefix.
-      if (line.length >= 7 && /^\s/.test(line)) windows.push(line.slice(0, width));
+      if (/^\s/.test(line)) windows.push(line.slice(0, width));
       for (const {index} of line.matchAll(/(?:^|(?<=[\s:=({\["',;]))(?=\S)/g)) {
         if (line.length - index < 7 || windows.length === 8192) break;
         windows.push(line.slice(index, index + width));
@@ -147,7 +185,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
         const entry = stack.pop();
         first = entry.first;
         let key = a.slice(0,entry.n);
-        if (entry.trim) key = key.replace(/[\p{L}\p{N}_]+$/u, "");
+        if (entry.trim) key = key.replace(/[^\x00-\x7f]/.test(key) ? /[\p{L}\p{N}_]+$/u : /[A-Za-z0-9_]+$/, "");
         // A shared prefix may end midway through a numeric field. Keep
         // its sign and digits together, including leading zeroes.
         if (entry.n < width && /\d/.test(a[entry.n])) key = key.replace(/[-+]?[.\d]*$/, "");
@@ -195,7 +233,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
       // Only the vote count changes. Bound this cache to one display.
       let score = scored.get(key);
       if (!score) {
-        const cost = pieces(key) - (key.match(/[^\s\p{L}\p{N}]{2}/gu) || []).length;
+        const cost = pieces(key) - (key.match(/[^\x00-\x7f]/.test(key) ? /[^\s\p{L}\p{N}]{2}/gu : /[^\sA-Za-z0-9]{2}/g) || []).length;
         score = {
           perCopy: cost - aliasCost + (key.match(/[a-z]{9,}|[a-z][A-Z]| {4,}/g) || []).length,
           overhead: cost + headerCost
@@ -830,7 +868,7 @@ function createDisplay({ load, store, text }, scope, options = {}) {
     if (typeof command !== "string" || !command || result.exit_code !== 0 ||
         result.session_id != null || result.timed_out || result.interrupted ||
         command.includes("token-use-harness:raw") ||
-        (command.match(/[\p{L}\p{N}_.+-]+/gu) || []).some(s => skips.has(s)) ||
+        (command.match(/[^\x00-\x7f]/.test(command) ? /[\p{L}\p{N}_.+-]+/gu : /[A-Za-z0-9_.+-]+/g) || []).some(s => skips.has(s)) ||
         raw.length < (options.count ? 64 : 200) || raw.length > 65536 || /\[d[1-9]\d*:[A-P]\]/.test(raw) || raw.includes(marker) || /^\[read ?\d+(?: dict ?\d+)?\]/.test(raw) || isCite.test(raw) ||
         /\n(?:diff --git |@@ )/.test(raw)) return raw;
 

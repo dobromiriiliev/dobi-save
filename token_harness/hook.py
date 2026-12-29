@@ -7,6 +7,7 @@ import re
 import sys
 from itertools import groupby
 
+CODEX_REPLY_BYTES = 7000
 MAX_EVENT = 2 * 1024 * 1024
 RAW = "token-use-harness:raw"
 TAG = "[tuh:"
@@ -511,6 +512,7 @@ def visible_parts(client, record, session, current):
 def history(client, path, current):
     session = path.stem[-36:]
     distance = used = 0
+    decode = json.JSONDecoder().decode
     for line in recent_records(path):
         if not line:
             continue
@@ -523,7 +525,9 @@ def history(client, path, current):
             )
         ):
             continue
-        record = json.loads(line)
+        # Only this literal prefix unambiguously selects UTF-8.
+        record = (decode(line.decode("utf-8", "surrogatepass"))
+                  if line[:2] == b'{"' else json.loads(line))
         parts = visible_parts(client, record, session, current)
         if parts is None:
             return
@@ -750,7 +754,7 @@ def handle(client, event, skip_commands=(), *, reuse=True, transform=None):
     else:
         return None
     # Leave large replacements to the client's normal output handling.
-    if len(text.encode()) > 7000:
+    if len(text.encode()) > CODEX_REPLY_BYTES:
         return None
     return {"continue": False, "stopReason": text}
 

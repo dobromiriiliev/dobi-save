@@ -69,6 +69,10 @@ def add_commands(commands):
             )
             parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction,
                                 default=None, help="gate Bash results and use display-only Code Mode filtering")
+            parser.add_argument("--fast-display", action=argparse.BooleanOptionalAction,
+                                default=None, help="Codex only: trade compression for lower Code Mode latency")
+            parser.add_argument("--fast-hooks", action=argparse.BooleanOptionalAction,
+                                default=None, help="reuse an isolated adaptive worker for 90 seconds")
             adapter = parser.add_mutually_exclusive_group()
             adapter.add_argument(
                 "--code-mode",
@@ -136,6 +140,7 @@ class Change:
     path: Path
     before: bytes | None
     after: bytes | None
+    executable: bool = False
 
     def write(self, reverse=False):
         old, new = (self.after, self.before) if reverse else (self.before, self.after)
@@ -151,7 +156,9 @@ class Change:
             try:
                 tmp.write(new)
                 tmp.close()
-                if old is not None:
+                if self.executable:
+                    os.chmod(tmp.name, 0o700)
+                elif old is not None:
                     os.chmod(tmp.name, stat.S_IMODE(self.path.stat().st_mode) & 0o777)
                 os.replace(tmp.name, self.path)
             finally:
@@ -193,11 +200,14 @@ def validate_skips(names):
     return sorted(set(names))
 
 
-def command_group(python, script, client, digest, skips, reuse=True):
+def command_group(python, script, client, digest, skips, reuse=True, worker=None):
     parts = [python, "-I", "-S", "-B", str(script), client, digest[:12]]
     if not reuse:
         parts.append("--no-session-reuse")
     parts.extend(skips)
+    if worker:
+        parts = [str(script.with_name("hook-client")),
+                 str(script.with_name(worker["name"]))] + parts
     if any(any(ord(c) < 32 for c in part) for part in parts):
         raise ValueError("Control character in installation path")
     if os.name == "nt":
@@ -454,6 +464,31 @@ def plan_adapter(folder, hooks, state, args, interpreter, skips, reuse):
     return [Change(path, previous, source)]
 
 
+def plan_rank_index(folder, state, enabled):
+    """Only manage our own unchanged optional vocabulary companion."""
+    from .offline import INDEX_NAME, INDEX_SHA, build_rank_index, read_rank_index
+
+    path = folder / INDEX_NAME
+    owned = state.get("rank_index") == INDEX_SHA
+    if not (owned and enabled and path.exists()):
+        state.pop("rank_index", None)
+    if path.is_symlink() or path.exists():
+        if owned and enabled:
+            # A refresh leaves the file in place. Verify its bytes at removal.
+            state["rank_index"] = INDEX_SHA
+        elif owned and (previous := read_rank_index(path)) is not None:
+            return [Change(path, previous, None)]
+        return []
+    if enabled and sys.byteorder == "little":
+        try:
+            index = build_rank_index()
+        except (OSError, ValueError):
+            return []  # No verified local cache. Hooks still support later setup.
+        state["rank_index"] = INDEX_SHA
+        return [Change(path, None, index)]
+    return []
+
+
 def plan(client, args):
     root, config_name = profile(client)
     folder = root / FOLDER
@@ -494,6 +529,7 @@ def plan(client, args):
                 state["digest"],
                 validate_skips(state.get("skip_commands", [])),
                 state.get("session_reuse", True),
+                state.get("worker"),
             )
             if groups.count(group) != 1:
                 raise ValueError(
@@ -586,6 +622,51 @@ def plan(client, args):
         for module in ("offline.py", "adaptive_hook.py"):
             source += files("token_harness").joinpath(module).read_bytes() + b"\n"
         print(f"{client}: adaptive filter enabled")
+    if client == "codex" and install:
+        if getattr(args, "fast_display", None) is not None:
+            state["fast_display"] = args.fast_display
+        if state.get("fast_display") and not state.get("adaptive"):
+            raise ValueError("Fast display requires --adaptive")
+    worker = state.get("worker")
+    fast = getattr(args, "fast_hooks", None)
+    requested = (bool(worker) if fast is None else fast) and (install or checking)
+    if worker or requested:
+        from .native_client import CLIENT, build_client
+        helper = folder / "hook-client"
+        old_client = read(helper)
+        if (worker and (not old_client or worker.get("sha") != sha(old_client))) or (
+                not worker and old_client is not None):
+            raise ValueError(f"Unmanaged or modified helper at {helper}")
+        if requested:
+            if not state.get("adaptive") or sys.platform not in ("darwin", "linux"):
+                raise ValueError("Fast hooks require --adaptive on macOS or Linux")
+            if folder.exists() and (folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077):
+                raise ValueError("Fast hooks require a private hook directory (0700)")
+            code = files("token_harness").joinpath("warm.py").read_bytes()
+            key = sha(source + code + CLIENT + dump([client, skips, reuse, interpreter]))[:16]
+            name = key + ".sock"
+            if len(os.fsencode(folder / name)) > 103:
+                raise ValueError("Profile path is too long for fast hooks")
+            if worker and worker.get("src") == sha(CLIENT):
+                binary = old_client
+                if not os.access(helper, os.X_OK):
+                    raise ValueError("Worker client is not executable")
+            elif checking:
+                raise ValueError("Run install again to refresh the local worker")
+            else:
+                binary = build_client()
+            state["worker"] = {"sha": sha(binary), "src": sha(CLIENT), "name": name}
+            # Insert the helper only into opt-in builds, after defining adaptive_result.
+            at = source.rindex(b'if __name__ == "__main__":')
+            source = (source[:at] + b"WORKER_PATH = " + ascii(str(folder / name)).encode()
+                      + b"\n" + code + b"\n" + source[at:])
+            print(f"{client}: local worker enabled (90s idle)")
+        else:
+            state.pop("worker", None)
+        if not checking:
+            changes.append(Change(helper, old_client, binary if requested else None, executable=True))
+    if not checking and (state.get("adaptive") or "rank_index" in state):
+        changes.extend(plan_rank_index(folder, state, install and state.get("adaptive")))
     adapter = []
     if client == "codex":
         adapter = plan_adapter(folder, hooks, state, args, interpreter, skips, reuse)
@@ -615,7 +696,7 @@ def plan(client, args):
             session_reuse=reuse,
         )
         groups[index : index + 1] = [
-            command_group(interpreter, script, client, state["digest"], skips, reuse)
+            command_group(interpreter, script, client, state["digest"], skips, reuse, state.get("worker"))
         ]
         hooks["PostToolUse"] = groups
         obj["hooks"] = hooks
@@ -645,7 +726,8 @@ def manage(args):
         raise ValueError(
             "Use separate configuration directories for Codex and Claude Code"
         )
-    if args.cmd == "install" and args.target == "claude" and args.code_mode is not None:
+    if (args.cmd == "install" and args.target == "claude" and
+            (args.code_mode is not None or getattr(args, "fast_display", None) is not None)):
         raise ValueError("Code Mode options apply to Codex only")
     changes, ok = [], True
     for client in clients:

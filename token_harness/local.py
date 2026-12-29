@@ -1,12 +1,9 @@
 """Ask a local Ollama model to rank source blocks, then print original lines."""
 
-import http.client
 import json
 import os
 import re
-import socket
 import stat
-import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -32,6 +29,7 @@ SYSTEM = (
 
 def request(port, path, data=None, timeout=60):
     # Direct loopback connection. No proxies, redirects, tools, pull or chat log.
+    import http.client
     conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
     try:
         body = None if data is None else json.dumps(data, ensure_ascii=False).encode()
@@ -59,6 +57,8 @@ def server(port, start, *, context=None, binary=None):
         yield port
         return
     # Own only the temporary process we started. Never stop an existing server.
+    import socket
+    import subprocess
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]

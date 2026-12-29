@@ -34,6 +34,20 @@ class Launch(unittest.TestCase):
             os.environ["TOKEN_USE_HARNESS_RAW"] = "1"
             self.assertEqual(launcher.display_env(folder), {"DOBI_SAVE_DISPLAY": "raw"})
 
+    def test_session_rank_opt_out_in_isolated_bridge(self):
+        flag = "DOBI_SAVE_SESSION_RANKS"
+        env = {flag: "off", "TIKTOKEN_CACHE_DIR": str(self.home), "PRIVATE_KEY": "secret"}
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(launcher.display_env(), {})
+            os.environ["DOBI_SAVE_DISPLAY"] = "adaptive"
+            expected = {"DOBI_SAVE_DISPLAY": "adaptive", "TIKTOKEN_CACHE_DIR": str(self.home)}
+            self.assertEqual(launcher.display_env(), {**expected, flag: "off"})
+            os.environ[flag] = "unknown"
+            self.assertEqual(launcher.display_env(), expected)
+            os.environ[flag] = "off"
+            os.environ["DOBI_SAVE_ADAPTIVE"] = "0"
+            self.assertEqual(launcher.display_env(), {"DOBI_SAVE_DISPLAY": "raw"})
+
     def test_profile_defaults_and_opt_out(self):
         self.assertEqual(launcher.exclusions(), [])
         self.assertFalse(list(self.home.iterdir()))

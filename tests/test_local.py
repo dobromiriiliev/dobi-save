@@ -97,7 +97,7 @@ class LocalTests(unittest.TestCase):
         self.assertEqual(json.loads(body["prompt"])["blocks"], {"1": "source"})
         self.assertNotIn("tools", body)
 
-    @patch("token_harness.local.http.client.HTTPConnection")
+    @patch("http.client.HTTPConnection")
     def test_nonlocal_redirect_and_timeout(self, connect):
         conn = connect.return_value
         conn.getresponse.return_value.status = 302
@@ -109,8 +109,8 @@ class LocalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local Ollama"):
             local.request(12345, "show", {})
 
-    @patch("token_harness.local.socket.create_connection")
-    @patch("token_harness.local.subprocess.Popen")
+    @patch("socket.create_connection")
+    @patch("subprocess.Popen")
     def test_cleanup(self, popen, connect):
         with local.server(23456, False) as port:
             self.assertEqual(port, 23456)
