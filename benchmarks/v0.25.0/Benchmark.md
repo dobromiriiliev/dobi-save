@@ -27,3 +27,7 @@ The replay checked each session, command ordinal, original token count and obser
 ## Claude Code
 
 The 7,702 commands are all Codex. All six recorded Claude Code Bash results used Lens. Replaying them with the generated v0.25.0 hook preserved all 610 tokens, matching both older versions. A clean no-Lens baseline was unavailable. Separate isolated Bash hook checks covered small Unicode output and the three Lens exclusions in each client.
+
+## Fresh-session checks with the corrected installer
+
+Separate synthetic checks used the Codex desktop adapter and Claude Code with local Qwen4. A short Unicode log kept its final stop code and folded 35 identical lines. A repeat of the same 12-line file produced an 11-token source reference in Codex and a 12-token back-reference in Claude Code, measured with o200k_base. Codex confirmed exact recovery. A matching log read under the excluded name `token-lens` passed through. These checks establish integration behavior and are excluded from the replay totals.

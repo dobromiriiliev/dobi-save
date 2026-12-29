@@ -2,6 +2,8 @@
 
 ## [0.25.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.25.0)
 
+The cache-fix assets pass the tokenizer directory to isolated Codex bridges. Use these assets when installing v0.25.0. The original tag and checksums are preserved.
+
 Adaptive output selection adds offline token counting, Unicode and short-output support, visible session reuse, token-based selection across candidate formats and permanent Lens exclusions. See the [matched replay](benchmarks/v0.25.0/Benchmark.md).
 
 ## [0.24.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.24.0)

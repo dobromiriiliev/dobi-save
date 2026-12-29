@@ -2,7 +2,7 @@
 
 ## Persistent installation
 
-Run `python3 dobi-save.pyz install both --adaptive` and check `python3 dobi-save.pyz status both`. Review changed Bash hooks and start new sessions. Update the [desktop adapter](../README.md#codex-code-mode) or run the Codex launcher. The default installer preserves your chosen mode on upgrade. Switch back with `--no-adaptive`. The Codex display adapter requires session reuse enabled.
+Use the [corrected v0.25.0 installer](../README.md#install). Run `python3 dobi-save.pyz install both --adaptive` and check `python3 dobi-save.pyz status both`. Review changed Bash hooks and start new sessions. Update the [desktop adapter](../README.md#codex-code-mode) or run the Codex launcher. The default installer preserves your chosen mode on upgrade. Switch back with `--no-adaptive`. The Codex display adapter requires session reuse enabled.
 
 ### Offline tokenizer cache for v0.25.0
 

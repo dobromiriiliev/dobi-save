@@ -6,6 +6,7 @@ import re
 import selectors
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +20,14 @@ def display_env(folder=None):
     if enabled or os.getenv("DOBI_SAVE_DISPLAY") == "adaptive":
         if os.getenv("TOKEN_USE_HARNESS_RAW") or os.getenv("DOBI_SAVE_ADAPTIVE") == "0":
             return {"DOBI_SAVE_DISPLAY": "raw"}
-        return {"DOBI_SAVE_DISPLAY": "adaptive"}
+        # The bridge has an isolated HOME and no inherited TMPDIR. Resolve
+        # the ranks directory here without forwarding the user's environment.
+        cache = (os.getenv("TIKTOKEN_CACHE_DIR") or os.getenv("DATA_GYM_CACHE_DIR")
+                 or str(Path(tempfile.gettempdir()) / "data-gym-cache"))
+        result = {"DOBI_SAVE_DISPLAY": "adaptive"}
+        if Path(cache).is_absolute():
+            result["TIKTOKEN_CACHE_DIR"] = cache
+        return result
     return {}
 
 

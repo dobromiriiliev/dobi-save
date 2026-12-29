@@ -21,6 +21,19 @@ class Launch(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop("TUH_CODEX_HOST", None)
 
+    def test_adaptive_bridge_ranks_directory(self):
+        folder = self.home / "token-use-harness"
+        folder.mkdir()
+        (folder / "state.json").write_text('{"adaptive":true}')
+        with patch.dict(os.environ, {"PRIVATE_KEY": "never-forward"}, clear=True):
+            default = str(Path(tempfile.gettempdir()) / "data-gym-cache")
+            self.assertEqual(launcher.display_env(folder), {
+                "DOBI_SAVE_DISPLAY": "adaptive", "TIKTOKEN_CACHE_DIR": default})
+            os.environ["TIKTOKEN_CACHE_DIR"] = str(self.home)
+            self.assertEqual(launcher.display_env(folder)["TIKTOKEN_CACHE_DIR"], str(self.home))
+            os.environ["TOKEN_USE_HARNESS_RAW"] = "1"
+            self.assertEqual(launcher.display_env(folder), {"DOBI_SAVE_DISPLAY": "raw"})
+
     def test_profile_defaults_and_opt_out(self):
         self.assertEqual(launcher.exclusions(), [])
         self.assertFalse(list(self.home.iterdir()))

@@ -2,7 +2,7 @@
 
 **Shorter tool results for Codex and Claude Code.** Dobi Save replaces repeated logs with counts and unchanged lines with references to earlier output in the same session. New diagnostics stay visible. The Bash filters run locally with Python 3.10+ and need no model or API key.
 
-[**Download v0.25.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
+[**Download v0.25.0**](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save-cache-fix.pyz) · [Install](#install) · [Automatic Ollama](#set-up-ollama) · [Project memory](#project-memory-and-google-drive-for-desktop) · [Code Mode](#codex-code-mode) · [Benchmarks](#benchmarks) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 [![Synthetic log before and after filtering. Dobi Save replaces 120 identical three-line retries with one copy and a count, retaining the final error. The log shrinks from 5,184 to 92 UTF-8 bytes.](docs/visuals/rolling-blocks.svg)](docs/rabin-karp.md)
 
@@ -24,7 +24,14 @@ Adaptive mode counts tokens locally, handles short and Unicode output, reuses vi
 
 ## Install
 
-Download [dobi-save.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save.pyz) and [SHA256SUMS](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/SHA256SUMS) into the same folder. Check the application’s SHA-256 against its entry before running it. Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
+Download [dobi-save-cache-fix.pyz](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/dobi-save-cache-fix.pyz) and [SHA256SUMS-cache-fix](https://github.com/dobromiriiliev/dobi-save/releases/download/v0.25.0/SHA256SUMS-cache-fix) into the same folder. This corrected v0.25.0 build lets the isolated Codex bridge locate the offline vocabulary. The original tagged build can fall back to the older ASCII filter. Verify the checksum before using the shorter local filename in the examples below.
+
+```sh
+grep '  dobi-save-cache-fix.pyz$' SHA256SUMS-cache-fix | shasum -a 256 -c -
+cp dobi-save-cache-fix.pyz dobi-save.pyz
+```
+
+ Use Python 3.10 or newer. On Windows, substitute `py -3` for `python3` where appropriate.
 
 ### Adaptive installation
 
@@ -85,7 +92,7 @@ Check the Bash `PostToolUse` entry in [`/hooks`](https://code.claude.com/docs/en
 For a persistent CLI, install from the release tag with [uv](https://docs.astral.sh/uv/) and Git.
 
 ```sh
-uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.25.0
+uv tool install git+https://github.com/dobromiriiliev/dobi-save@v0.25.0-cache-fix
 dobi-save install both
 dobi-save status both
 ```
