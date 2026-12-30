@@ -17,4 +17,4 @@ class DistributionTests(unittest.TestCase):
             text=True,
             cwd=root,
         )
-        self.assertEqual(output.strip(), f"Dobi Save {version}")
+        self.assertEqual(output.strip(), f"Dobi Save {version} basic")

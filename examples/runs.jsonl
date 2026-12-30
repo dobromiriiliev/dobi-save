@@ -1,4 +1,0 @@
-{"case":"lookup","trial":1,"arm":"baseline","passed":true,"requests":[{"id":"a1","fresh":700,"writes":100,"reads":1200,"output":100},{"id":"a2","fresh":150,"writes":0,"reads":1900,"output":150}]}
-{"case":"lookup","trial":1,"arm":"candidate","passed":true,"requests":[{"id":"b1","fresh":550,"writes":100,"reads":1200,"output":150}]}
-{"case":"summary","trial":1,"arm":"candidate","passed":true,"requests":[{"id":"c1","fresh":430,"writes":0,"reads":1000,"output":170}]}
-{"case":"summary","trial":1,"arm":"baseline","passed":true,"requests":[{"id":"d1","fresh":350,"writes":0,"reads":900,"output":150}]}

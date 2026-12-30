@@ -1,5 +1,15 @@
 # Release history
 
+## 0.34.0 basic
+
+This repository now holds the basic edition of Dobi Save: the Bash filter for Codex and Claude Code with `install`, `uninstall`, `status`, `demo` and `audit`.
+
+- The adaptive filter, the fast worker, Code Mode displays, automatic lookups, local models, routing, project memory, budgets and comparisons moved to the full edition, which comes with the paid plan of [Dobi Learn](https://dobilearn.com/save).
+- A command of the full edition says where to find it.
+- The basic edition leaves settings of the full edition alone and says so.
+
+The entries below describe earlier versions, which held those features.
+
 ## [0.32.0](https://github.com/dobromiriiliev/dobi-save/releases/tag/v0.32.0)
 
 - Start the macOS worker alongside the foreground hook. Prime verified public ranks before the next scoring request.

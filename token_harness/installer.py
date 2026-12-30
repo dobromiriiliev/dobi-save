@@ -21,6 +21,8 @@ CLIENTS = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
 }
 ACTIONS = ("install", "uninstall", "status")
+FULL_ONLY = ("These settings were made by the full edition of Dobi Save. Use it to change or "
+             "remove them: https://dobilearn.com/save")
 FOLDER = "token-use-harness"
 MARK = "<!-- token-use-harness:start -->"
 GUIDANCE = f"""{MARK}
@@ -66,26 +68,6 @@ def add_commands(commands):
                 action=argparse.BooleanOptionalAction,
                 default=None,
                 help="reuse exact visible rows in the current local session (default on)",
-            )
-            parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction,
-                                default=None, help="gate Bash results and use display-only Code Mode filtering")
-            parser.add_argument("--fast-display", action=argparse.BooleanOptionalAction,
-                                default=None, help="Codex only: trade compression for lower Code Mode latency")
-            parser.add_argument("--fast-hooks", action=argparse.BooleanOptionalAction,
-                                default=None, help="reuse an isolated adaptive worker for 90 seconds")
-            adapter = parser.add_mutually_exclusive_group()
-            adapter.add_argument(
-                "--code-mode",
-                dest="code_mode",
-                action="store_true",
-                default=None,
-                help="enable Codex nested lookups (automatic with bash or zsh on POSIX)",
-            )
-            adapter.add_argument(
-                "--no-code-mode",
-                dest="code_mode",
-                action="store_false",
-                help="remove the Codex Code Mode adapter",
             )
             skip = parser.add_mutually_exclusive_group()
             skip.add_argument(
@@ -726,14 +708,25 @@ def manage(args):
         raise ValueError(
             "Use separate configuration directories for Codex and Claude Code"
         )
-    if (args.cmd == "install" and args.target == "claude" and
-            (args.code_mode is not None or getattr(args, "fast_display", None) is not None)):
-        raise ValueError("Code Mode options apply to Codex only")
-    changes, ok = [], True
     for client in clients:
-        selected, valid = plan(client, args)
-        changes.extend(selected)
-        ok &= valid
+        try:
+            state = json.loads((profile(client)[0] / FOLDER / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(state, dict) and any(
+                state.get(key) for key in ("adaptive", "worker", "code_mode", "rank_index", "inactive_pre_digest")):
+            raise ValueError(FULL_ONLY)
+    # The basic edition has the Bash filter alone. An install switches the other parts off.
+    args.code_mode = args.adaptive = args.fast_display = args.fast_hooks = (
+        False if args.cmd == "install" else None)
+    changes, ok = [], True
+    try:
+        for client in clients:
+            selected, valid = plan(client, args)
+            changes.extend(selected)
+            ok &= valid
+    except (ImportError, FileNotFoundError) as exc:
+        raise ValueError(FULL_ONLY) from exc
     if args.cmd != "status":
         for c in changes:
             action = (

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dobi-save"
-version = "0.32.0"
-description = "Compact repetitive shell output in Codex and Claude Code and compare token use offline."
+version = "0.34.0"
+description = "Compact repetitive shell output in Codex and Claude Code. Basic edition."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -17,11 +17,7 @@ Changelog = "https://github.com/dobromiriiliev/dobi-save/blob/main/CHANGELOG.md"
 
 [project.scripts]
 dobi-save = "token_harness.__main__:main"
-codex-tuh = "token_harness.launcher:main"
 token-use-harness = "token_harness.__main__:main"
 
 [tool.setuptools]
 packages = ["token_harness"]
-
-[tool.setuptools.package-data]
-token_harness = ["display.js", "automatic.js", "bridge.cjs"]

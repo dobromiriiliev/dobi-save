@@ -42,46 +42,6 @@ class Profiles(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return result.stdout + result.stderr
 
-    @unittest.skipUnless(os.name == "posix", "POSIX nested hooks only")
-    def test_open_session_can_still_resolve_old_command(self):
-        self.env["SHELL"] = "/bin/zsh"
-        self.cli("install", "codex", "--code-mode")
-        script = self.codex / "token-use-harness" / "code_mode.py"
-        original = script.read_bytes()
-        self.cli("install", "codex", "--adaptive")
-        self.assertEqual(original, script.read_bytes())
-        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
-        self.cli("status", "codex")
-        self.cli("uninstall", "codex")
-        self.assertFalse(script.exists())
-
-    def test_adaptive_migration(self):
-        self.env["SHELL"] = "/bin/zsh"
-        self.cli("install", "both", "--hooks-only", "--skip-command", "token-lens")
-        self.cli("install", "both", "--adaptive")
-        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
-        for file in (self.config, self.hooks):
-            groups = json.loads(file.read_bytes())["hooks"]["PostToolUse"]
-            self.assertEqual(len(groups), 1)
-            self.assertIn("token-lens", groups[0]["hooks"][0]["command"])
-        self.cli("install", "both")
-        self.assertEqual(self.cli("status", "both").count("adaptive filter enabled"), 2)
-        self.cli("install", "both", "--no-adaptive")
-        self.assertNotIn("adaptive filter enabled", self.cli("status", "both"))
-        self.cli("uninstall", "both")
-        self.assertFalse(self.hooks.exists())
-        self.assertFalse(self.config.exists())
-
-    def test_display_helper_from_zip_and_source(self):
-        original = (ROOT / "token_harness" / "display.js").read_text()
-        self.assertEqual(self.cli("display-helper"), original)
-        archive = self.root / "harness.pyz"
-        build(archive)
-        self.app = [sys.executable, "-I", "-S", str(archive)]
-        self.assertEqual(self.cli("display-helper"), original)
-        self.assertFalse(self.config.exists())
-        self.assertFalse(self.hooks.exists())
-
     def test_preview_status_and_round_trip(self):
         self.cli("install", "--dry-run")
         self.cli("status", code=1)
@@ -94,6 +54,29 @@ class Profiles(unittest.TestCase):
         self.cli("uninstall")
         self.cli("uninstall")
         self.assertFalse(any(p.is_file() for p in self.root.rglob("*")))
+
+    def test_basic_edition_has_the_filter_alone(self):
+        self.cli("install")
+        folders = [self.codex / "token-use-harness", self.claude / "token-use-harness"]
+        for folder in folders:
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["hook.py", "state.json"])
+        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_text()).get("hooks", {}))
+        for option in ("--adaptive", "--fast-hooks", "--fast-display", "--code-mode"):
+            self.assertIn("unrecognized arguments", self.cli("install", option, code=2))
+        for command in ("setup", "desktop", "ollama", "once", "memory"):
+            said = self.cli(command, code=2)
+            self.assertIn("full edition", said)
+            self.assertIn("https://dobilearn.com/save", said)
+
+    def test_settings_of_the_full_edition_are_left_alone(self):
+        self.cli("install")
+        manifest = self.claude / "token-use-harness" / "state.json"
+        state = json.loads(manifest.read_text())
+        state["worker"] = {"sha": "0", "src": "0", "name": "x.sock"}
+        manifest.write_text(json.dumps(state))
+        before = self.config.read_bytes()
+        self.assertIn("full edition", self.cli("uninstall", "claude", code=2))
+        self.assertEqual(self.config.read_bytes(), before)
 
     def test_existing_hooks_and_user_edits_survive(self):
         self.claude.mkdir(parents=True)
@@ -274,131 +257,10 @@ class Profiles(unittest.TestCase):
         self.cli("uninstall")
         self.assertFalse(self.guide.exists())
 
-    @unittest.skipUnless(os.name == "posix", "POSIX adapter")
-    def test_automatic_reuse_and_opt_out_survive_reinstall(self):
-        self.env["SHELL"] = "/bin/bash"
-        self.cli("install", "--hooks-only", "--skip-command", "shortener")
-        self.assertEqual(self.cli("status").count("session reuse on"), 2)
-        self.assertIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
-        self.assertNotIn("PreToolUse", json.loads(self.config.read_bytes())["hooks"])
-        self.cli("install", "--no-session-reuse")
-        self.cli("install")
-        self.assertEqual(self.cli("status").count("session reuse off"), 2)
-        for path, count in [(self.hooks, 2), (self.config, 1)]:
-            self.assertEqual(
-                path.read_text().count("--no-session-reuse shortener"), count
-            )
-        self.cli("install", "codex", "--no-code-mode")
-        self.cli("install", "--session-reuse")
-        self.assertNotIn("PreToolUse", json.loads(self.hooks.read_bytes())["hooks"])
-        self.assertEqual(self.cli("status").count("session reuse on"), 2)
-        self.assertFalse(self.guide.exists())
-        self.cli("uninstall")
-        self.assertFalse(self.hooks.exists())
-        self.assertFalse(self.config.exists())
-
     def test_invalid_skip_is_rejected_before_writing(self):
         for value in ("a | b", "bin/app", "x$y", "a" * 65):
             self.cli("install", "--skip-command", value, code=2)
             self.assertFalse(self.root.exists())
-
-    @unittest.skipUnless(os.name == "posix", "POSIX adapter")
-    def test_code_mode_upgrade_preserves_post_and_other_entries(self):
-        self.env["SHELL"] = "/bin/bash"
-        self.codex.mkdir(parents=True)
-        data = {"hooks": {"PreToolUse": [OTHER], "Stop": []}}
-        self.hooks.write_text(json.dumps(data))
-        self.cli(
-            "install",
-            "codex",
-            "--no-code-mode",
-            "--hooks-only",
-            "--skip-command",
-            "shortener",
-        )
-        post = json.loads(self.hooks.read_bytes())["hooks"]["PostToolUse"]
-        self.cli("install", "codex", "--code-mode", "--dry-run")
-        adapter = self.codex / "token-use-harness" / "code_mode.py"
-        self.assertFalse(adapter.exists())
-        self.cli("install", "codex", "--code-mode")
-        self.assertTrue(adapter.exists())
-        self.assertIn("No changes needed", self.cli("install", "codex"))
-        self.assertIn("adapter configured", self.cli("status", "codex"))
-        groups = json.loads(self.hooks.read_bytes())["hooks"]
-        self.assertEqual(groups["PostToolUse"], post)
-        self.assertEqual(groups["PreToolUse"][0], OTHER)
-        pre = groups["PreToolUse"][1]["hooks"][0]["command"]
-        self.assertIn("shortener", pre)
-        self.assertFalse(self.guide.exists())
-        self.cli("install", "codex", "--no-code-mode")
-        self.assertFalse(adapter.exists())
-        self.assertEqual(
-            json.loads(self.hooks.read_bytes())["hooks"]["PreToolUse"], [OTHER]
-        )
-        self.cli("uninstall", "codex")
-        self.assertEqual(json.loads(self.hooks.read_bytes()), data)
-
-    @unittest.skipUnless(os.name == "posix", "POSIX adapter")
-    def test_code_mode_edited_file_or_duplicate_entry_blocks_changes(self):
-        self.env["SHELL"] = "/bin/zsh"
-        self.cli("install", "codex", "--code-mode")
-        data = json.loads(self.hooks.read_bytes())
-        self.assertIn("PreToolUse", data["hooks"])
-        data["hooks"]["PreToolUse"] *= 2
-        self.hooks.write_text(json.dumps(data))
-        self.cli("uninstall", "codex", code=2)
-        data["hooks"]["PreToolUse"].pop()
-        self.hooks.write_text(json.dumps(data))
-        adapter = self.codex / "token-use-harness" / "code_mode.py"
-        adapter.write_text("raise RuntimeError()")
-        for cmd in ("install", "status", "uninstall"):
-            self.assertIn("Missing or changed", self.cli(cmd, "codex", code=2))
-        self.assertEqual(adapter.read_text(), "raise RuntimeError()")
-
-    @unittest.skipUnless(os.name == "posix", "POSIX adapter")
-    def test_zipapp_code_mode_standalone_with_quoted_paths(self):
-        self.env["SHELL"] = "/bin/bash"
-        path = self.root / "harness.pyz"
-        build(path)
-        self.app = [sys.executable, "-I", str(path)]
-        self.cli("install", "--code-mode", "--skip-command", "shortener")
-        self.assertNotIn("PreToolUse", json.loads(self.config.read_bytes())["hooks"])
-        self.cli("install", "--clear-skips")
-        self.cli("status")
-        groups = json.loads(self.hooks.read_bytes())["hooks"]
-        cmd = groups["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertNotIn("shortener", cmd)
-        from test_code_mode import event as nested, LOG as raw, PACKED
-        import shutil
-
-        shell = shutil.which("bash") or shutil.which("zsh")
-        if shell:
-            item = subprocess.run(
-                cmd,
-                input=json.dumps(nested("cat file")).encode(),
-                cwd=self.root,
-                shell=True,
-                env=self.env,
-                capture_output=True,
-                timeout=5,
-                check=True,
-            )
-            rewrite = json.loads(item.stdout)["hookSpecificOutput"]["updatedInput"][
-                "command"
-            ]
-            (self.root / "file").write_bytes(raw)
-            result = subprocess.run(
-                [shell, "-c", rewrite],
-                cwd=self.root,
-                env=self.env,
-                capture_output=True,
-                timeout=5,
-                check=True,
-            )
-            self.assertEqual(result.stdout, PACKED)
-        self.cli("uninstall")
-        self.assertFalse(self.hooks.exists())
-        self.assertFalse((self.codex / "token-use-harness").exists())
 
     def test_unsupported_mode_does_not_change_profiles(self):
         self.env["SHELL"] = "/bin/fish"
